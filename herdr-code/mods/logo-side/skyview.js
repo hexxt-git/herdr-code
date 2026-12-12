@@ -17,6 +17,7 @@ const DIR = "mods/logo-side/.sky";
 const FADE_MS = 2600;
 const WEATHER_EVERY = 20 * 60e3;
 const TICK = 5 * 60e3;
+const PAINT_LOCK_MS = 60e3;
 
 // Fades the picture out toward its right edge, from `from` to `to` (fractions of its width), so it
 // dissolves behind the tab bar instead of stopping at the sidebar's edge.
@@ -103,7 +104,7 @@ export class SkyPainter {
   constructor(cx) {
     try { this.fix = JSON.parse(localStorage.getItem("sky.fix2") ?? "null"); } catch { this.fix = null; }
     this.width = 0;
-    this.painting = false;
+    this.painting = 0;
     // Per load: pictures are cached by path, so a reload (sky.js changed) must write new names.
     this.build = Date.now().toString(36);
     this.tour = null;
@@ -151,8 +152,9 @@ export class SkyPainter {
       const w = Math.round(width * scale), h = Math.round(SKY_HEIGHT * scale);
       const id = `${this.build}_${state.elev}_${state.evening ? "pm" : "am"}_${state.weather}_${state.seed}_${state.light ? "l" : "d"}_${w}`;
       if (shared(KEY)?.id === id) return;
-      if (this.painting) { this.again = true; return; }
-      this.painting = true;
+      // A paint the engine stops (or that sleep interrupts) never reaches `finally`: the lock expires.
+      if (Date.now() - this.painting < PAINT_LOCK_MS) { this.again = true; return; }
+      const mine = this.painting = Date.now();
       try {
         const started = Date.now();
         const px = await paint(state, w, h, { pause: () => cx.sleep(1) });
@@ -163,7 +165,8 @@ export class SkyPainter {
         // Once the new picture has faded in, every other one can go (older builds and interrupted runs leave some).
         cx.timer.after(FADE_MS + 4000, () => { if (shared(KEY)?.id === id) pruneExcept(`${id}.png`); });
       } finally {
-        this.painting = false;
+        if (this.painting !== mine) return;
+        this.painting = 0;
         // A newer scene was asked for while this one painted.
         if (this.again) { this.again = false; this.update(cx); }
       }
