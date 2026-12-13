@@ -24,7 +24,9 @@ import { spaceMark } from "./spaces.js";
 import { nameOf, isAgent, serverPorts, dockerContainers, containerName } from "./detect.js";
 import { openPath } from "./sys.js";
 
-const EVERY = 3000;
+// Each look runs lsof and ps over every process on the machine (~150 ms of CPU), so it runs every 10 s
+// while the window is in front, and at once when a terminal starts or ends.
+const EVERY = 10000;
 const DOCKER = /(^|\/)(docker|podman)(\s+compose)?\s.*\b(up|run|start|watch)\b|(^|\/)docker-compose\s.*\bup\b/;
 const base = (p) => (p ?? "").replace(/\/+$/, "").split("/").pop();
 
@@ -47,9 +49,16 @@ export class ServerList {
     this.busy = false;
     if (checking()) return;
     this.refresh(cx);
-    cx.timer.every(EVERY, (cx) => { if (window()?.visible) this.refresh(cx); });
-    // Logo lookups the rows ask for while drawing.
-    cx.timer.every(500, (cx) => this.logos.start(cx));
+    cx.timer.every(EVERY, (cx) => { if (window()?.visible && window()?.active !== false) this.refresh(cx); });
+    // Logo lookups the rows ask for while drawing, and a look when a terminal starts, ends or changes
+    // program (a dev server starting in a shell).
+    cx.timer.every(1000, (cx) => {
+      this.logos.start(cx);
+      if (!window()?.visible) return;
+      const live = terminals().filter((t) => t.state === "live").map((t) => `${t.address}:${t.program?.name ?? ""}`).join();
+      if (this.liveSeen !== undefined && live !== this.liveSeen) this.refresh(cx);
+      this.liveSeen = live;
+    });
   }
 
   refresh(cx) {

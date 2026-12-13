@@ -11,8 +11,7 @@ import { chip, message, sep, look } from "./util.js";
 
 const I = name => `mods/files-grip/i/${name}.svg`;
 const ANNOTATION = 250;
-// Drawn a page at a time: Herdr stops a render that runs too long.
-const HISTORY_PAGE = 100;
+const LIVE_BLAME_LINES = 4000;
 
 export const MODES = [["edit", "Edit"], ["diff", "Diff"], ["blame", "Blame"], ["history", "History"]];
 
@@ -33,12 +32,12 @@ export class FileGit {
   async start(cx) {
     const { path, on } = this.v, dir = path.slice(0, path.lastIndexOf("/")) || "/";
     try {
-      const r = await exec("git", ["rev-parse", "--show-toplevel", "--show-prefix"], { cwd: dir, on });
+      const r = await exec("git", ["rev-parse", "--show-toplevel", "--show-prefix", "--absolute-git-dir"], { cwd: dir, on });
       if (r.code !== 0) { this.repo = null; return; }
-      const [root, prefix] = r.stdout.split("\n");
+      const [root, prefix, gitdir] = r.stdout.split("\n");
       const rel = `${prefix ?? ""}${path.slice(path.lastIndexOf("/") + 1)}`;
       const tracked = await git(root, on, ["ls-files", "--error-unmatch", "--", rel]);
-      this.repo = { root, rel, on: on ?? null, tracked: tracked.code === 0 };
+      this.repo = { root, rel, on: on ?? null, tracked: tracked.code === 0, gitdir: gitdir || null };
       this.scanConflicts();
       await this.refresh(cx);
     } catch {
@@ -78,7 +77,7 @@ export class FileGit {
       const dir = `${appHome()}/mods/viewer/.state/git`;
       await mkdir(dir, { recursive: true });
       const tmp = `${dir}/buffer-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      await writeTextFile(tmp, this.k.currentText(), null);
+      await writeTextFile(tmp, this.k.bufferText(), null);
       try {
         const r = await exec("sh", ["-c", 'git cat-file blob ":$1" > "$2.base" && git diff --no-index -U0 --no-color --no-ext-diff -- "$2.base" "$2"; s=$?; rm -f "$2.base"; exit $s', "changes", rel, tmp], { cwd: root });
         if (r.code === 0 || r.code === 1) out = r.stdout;
@@ -89,7 +88,7 @@ export class FileGit {
       out = d.code === 0 ? d.stdout : "";
     }
     this.changes = changedLines(out);
-    const text = this.k.state ? this.k.currentText() : this.k.saved ?? "";
+    const text = this.k.state ? this.k.bufferText() : this.k.saved ?? "";
     let total = 1;
     for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) total++;
     this.total = total;
@@ -142,7 +141,7 @@ export class FileGit {
       const dir = `${appHome()}/mods/viewer/.state/git`;
       await mkdir(dir, { recursive: true });
       contents = `${dir}/blame-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      await writeTextFile(contents, this.k.currentText(), null);
+      await writeTextFile(contents, this.k.bufferText(), null);
     }
     try {
       const r = await git(root, on, ["blame", "--porcelain", ...(contents ? ["--contents", contents] : []), "--", rel], 60000);
@@ -158,23 +157,21 @@ export class FileGit {
     this.history = r.code === 0 ? parseLog(r.stdout) : [];
   }
 
-  scanConflicts() {
-    const text = this.k.state ? this.k.currentText() : this.k.saved ?? "";
+  scanConflicts(text = this.k.state ? this.k.bufferText() : this.k.saved ?? "") {
     this.conflicts = text.includes("<<<<<<<") ? findConflicts(text) : [];
   }
 
-  // Edits settle for a moment before the blame and conflicts catch up.
-  edited(cx) {
-    this.scanConflicts();
-    this.editAt = Date.now();
-    if (this.blameDue) return;
-    this.blameDue = true;
-    cx.timer.after(1500, cx => {
-      this.blameDue = false;
-      if (!this.repo?.tracked || this.k.closed) return;
+  // Once typing pauses: the changed lines at 1.2 s, then the blame. Blame walks the file's whole
+  // history, so on long files it waits for the save instead.
+  edited(cx, text) {
+    this.scanConflicts(text);
+    const seq = this.editSeq = (this.editSeq ?? 0) + 1;
+    cx.timer.after(1200, cx => {
+      if (seq !== this.editSeq || !this.repo?.tracked || this.k.closed) return;
       cx.spawn(async cx => {
         try { await this.loadChanges(); } catch {}
         cx.notify();
+        if (seq !== this.editSeq || (this.total ?? 0) > LIVE_BLAME_LINES) return;
         try { await this.loadBlame(); } catch {}
         cx.notify();
       });
@@ -188,7 +185,7 @@ export class FileGit {
     const r = s.selected_range();
     if (r.start === this.cursor) return false;
     this.cursor = r.start;
-    const line = lineAt(this.k.currentText(), r.start);
+    const line = lineAt(this.k.bufferText(), r.start);
     if (line === this.line) return false;
     this.line = line;
     return true;
@@ -310,7 +307,7 @@ export class FileGit {
         .child(div().flex_1().min_h(0).child(this.diff?.body(t, { width: size.width, height: size.height - (dirty ? 28 : 0) }) ?? message(t, "Loading…")));
     }
     if (k.gitMode === "blame") return this.blameBody(t, size);
-    if (k.gitMode === "history") return this.historyBody(t);
+    if (k.gitMode === "history") return this.historyBody(t, size);
     if (k.gitMode === "merge") return this.mergeBody(t);
     return null;
   }
@@ -319,7 +316,9 @@ export class FileGit {
     if (!this.repo.tracked) return message(t, "Nothing to blame yet", "This file isn't committed.");
     if (!this.blame) return message(t, "Loading blame…");
     const s = settings(), fs = s.font_size ?? 13, row = Math.ceil(fs * 1.6);
-    const lines = this.k.currentText().split("\n");
+    const text = this.k.bufferText();
+    if (this.blameText !== text) { this.blameText = text; this.blameLines = text.split("\n"); }
+    const lines = this.blameLines;
     const gutter = String(lines.length).length * fs * 0.62 + 14;
     const { commits, lines: owners } = this.blame;
     // Newer commits get a stronger mark.
@@ -357,15 +356,30 @@ export class FileGit {
       .child(Scrollbar.vertical("blame-rows").absolute().top(0).left(0).right(0).bottom(0));
   }
 
-  historyBody(t) {
+  // A virtual list: only the rows on screen are built, so 300 commits cost what 15 do.
+  historyBody(t, size) {
     if (!this.history) return message(t, "Loading history…");
     if (!this.history.length) return message(t, "No history", "This file has no commits yet.");
-    const shown = this.historyShown ?? HISTORY_PAGE;
-    return v_flex().id("file-history").size_full().overflow_y_scrollbar().p(8).gap(1)
-      .child(div().px(10).pb(6).text_size(12).text_color(t.dim).child(`${this.history.length === 300 ? "300+" : this.history.length} commits changed this file`))
-      .children(this.history.slice(0, shown).map((c, i) => h_flex().id(`hist-${c.sha}`).h(40).flex_none().px(10).gap(12).items_center().rounded(8).cursor_pointer()
+    const list = this.history, HEAD = 30;
+    const open = sha => {
+      const c = list.find(x => x.sha === sha);
+      if (c) openCommit({ root: this.repo.root, on: this.repo.on, sha: c.sha, path: c.path ?? this.repo.rel, short: c.short, subject: c.subject });
+    };
+    return v_flex().id("file-history").size_full().px(8).pt(8)
+      .child(div().h(HEAD).flex_none().px(10).text_size(12).text_color(t.dim).child(`${list.length === 300 ? "300+" : list.length} commits changed this file`))
+      .child(div().relative().flex_1().min_h(0)
+        .child(uniform_list("file-history-rows", list.length, i => list[i].sha, range => this.historyRows(t, range))
+          .h(Math.max(0, size.height - HEAD - 8)).w_full()
+          .on_item_click(key => open(key)))
+        .child(Scrollbar.vertical("file-history-rows").absolute().inset_0()));
+  }
+
+  historyRows(t, range) {
+    const out = [];
+    for (let i = range.start; i < range.end; i++) {
+      const c = this.history[i];
+      out.push(h_flex().h(40).w_full().flex_none().px(10).gap(12).items_center().rounded(8).cursor_pointer()
         .hover(s => s.bg(t.hover))
-        .on_click(() => openCommit({ root: this.repo.root, on: this.repo.on, sha: c.sha, path: c.path ?? this.repo.rel, short: c.short, subject: c.subject }))
         .child(v_flex().w(14).h_full().flex_none().items_center()
           .child(div().w(1).flex_1().when(i > 0, el => el.bg(t.border)))
           .child(div().size(7).flex_none().rounded(4).bg(t.muted))
@@ -376,11 +390,9 @@ export class FileGit {
             .child(div().child(c.author))
             .child(div().child(relTime(c.time)))
             .when(Boolean(c.path) && c.path !== this.repo.rel, el => el.child(div().min_w(0).truncate().child(`as ${c.path}`)))))
-        .child(div().flex_none().font_family(settings().font_family).text_size(11.5).text_color(t.dim).child(c.short))))
-      .when(this.history.length > shown, el => el.child(h_flex().id("hist-more").h(32).flex_none().px(10).items_center().rounded(8).cursor_pointer()
-        .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
-        .on_click((_e, cx) => { this.historyShown = shown + HISTORY_PAGE; cx.notify(); })
-        .child(`Showing ${shown} of ${this.history.length} · show more`)));
+        .child(div().flex_none().font_family(settings().font_family).text_size(11.5).text_color(t.dim).child(c.short)));
+    }
+    return out;
   }
 
   resolve(block, choice, cx) {

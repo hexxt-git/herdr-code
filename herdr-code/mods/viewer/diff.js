@@ -8,8 +8,10 @@ import { innerChange, parseDiff } from "./gitparse.js";
 import { highlightLines, grammarFor } from "./syntax.js";
 export { parseDiff };
 
-// More rows than this drawn at once run past Herdr's render time limit.
-const PLAIN_ROWS = 300;
+// Up to this many rows draw as plain elements (hunk buttons in the rows); longer diffs use a virtual
+// list. Every element in the window is laid out and painted again on each frame, and a diff row with
+// syntax colours is 30-50 elements, so the plain list stays short.
+const PLAIN_ROWS = 120;
 const CHUNK = 200;
 const WIDEST = 200, NARROWEST = 80;
 const tint = (c, alpha) => `${c.slice(0, 7)}${alpha}`;
@@ -240,7 +242,7 @@ export class DiffView {
     const list = plain
       ? v_flex().id("diff-rows").size_full().overflow_y_scroll().when(Boolean(this.scroll), el => el.track_scroll(this.scroll))
         .children(rows.map(r => this.row(t, r, width, true, m)))
-      : v_virtual_list("diff-rows", rows.length, sized ? rows.map(r => r.file || r.hunk !== undefined ? m.head : m.row) : m.row, i => String(i),
+      : v_virtual_list("diff-rows", rows.length, sized ? this.heights(rows, m) : m.row, i => String(i),
         range => rows.slice(range.start, range.end).map(r => this.row(t, r, width, false, m)))
         .when(Boolean(this.vscroll), el => el.track_scroll(this.vscroll))
         .h(Math.max(0, size.height)).w(width);
@@ -248,6 +250,15 @@ export class DiffView {
     const body = wrap ? div().absolute().inset_0().child(list)
       : div().id("diff-x").absolute().inset_0().overflow_x_scroll().child(div().w(width).h_full().child(list));
     return frame.child(body).child(Scrollbar.vertical("diff-rows").absolute().inset_0());
+  }
+
+  // Per-row heights for the virtual list, worked out once per layout rather than on every render.
+  heights(rows, m) {
+    const c = this.heightCache;
+    if (c?.rows === rows && c.row === m.row && c.head === m.head) return c.sizes;
+    const sizes = rows.map(r => r.file || r.hunk !== undefined ? m.head : m.row);
+    this.heightCache = { rows, row: m.row, head: m.head, sizes };
+    return sizes;
   }
 
   totals() {

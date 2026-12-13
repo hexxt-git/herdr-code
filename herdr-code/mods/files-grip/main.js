@@ -3,13 +3,14 @@
 // code search (⌃⌥F, "code"), the right-click menu ("menu") and the branch picker ("branches"). Mods can't import each other's
 // files, so they live here together.
 import { View, div, svg, image } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, InputState, Input, Scrollbar } from "gpui-base";
+import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list, VirtualListScrollHandle } from "gpui-base";
+import { readdir } from "fs/promises";
 import { exec, watchFolder, theme, window, settings, props, spaces, shared, setShared, run, notify, checking, nextCommand, openOverlay, closeOverlay } from "herdr";
 import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, panelFade } from "./grip.js";
 import { MS } from "./motion.js";
-import { decorations, groups, byName } from "./git.js";
+import { decorations, groups, byName, watchImpact } from "./git.js";
 import { location, under, baseName, dirName, gitDo, fail, repoStatus, scanDirty, copyText, icon, isDark, openFile, shownViewerTab, repaintNewIcons } from "./repo.js";
-import { I, toneColor, iconButton, badge, folderDot, spinner, stop, press, look, PAGE, moreRow } from "./ui.js";
+import { I, toneColor, iconButton, badge, folderDot, spinner, stop, press, look } from "./ui.js";
 import { Changes } from "./scm.js";
 import { Search } from "./search.js";
 import { Prs } from "./prs.js";
@@ -55,11 +56,26 @@ export default class FilesMod extends View {
 }
 
 const key = memo => JSON.stringify(location(memo));
-const PER_FOLDER = 500, TOTAL = 5000, ROW = 26, INDENT = 16;
+// The tree is a virtual list (only rows on screen are built), so it can hold big projects whole.
+const PER_FOLDER = 5000, TOTAL = 50000, ROW = 26, INDENT = 16;
 const MODES = [["files", "Files"], ["changes", "Changes"], ["search", "Search"], ["prs", "PRs"]];
 
+// Local folders are read in-process (no program started per folder); another machine's, or a folder
+// fs can't read, through sh. Symbolic links to folders read as folders only through sh.
 async function directory(path, on) {
-  const script = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 500 ] && break; done; test -d "$1"';
+  if (!on) {
+    try {
+      const list = await readdir(path, { withFileTypes: true });
+      const out = [];
+      for (const d of list) {
+        if (d.name === ".git") continue;
+        out.push({ name: d.name, dir: d.isDirectory() });
+        if (out.length > PER_FOLDER) break;
+      }
+      return out;
+    } catch {}
+  }
+  const script = 'n=0; for p in "$1"/* "$1"/.[!.]* "$1"/..?*; do [ -e "$p" ] || [ -L "$p" ] || continue; name=${p##*/}; [ "$name" = .git ] && continue; if [ -d "$p" ]; then kind=d; else kind=f; fi; printf "%s\\0%s\\0" "$kind" "$name"; n=$((n+1)); [ "$n" -gt 5000 ] && break; done; test -d "$1"';
   const r = await exec("sh", ["-c", script, "files", path], { on });
   if (r.code !== 0) throw new Error(r.stderr || "Cannot list this folder");
   const fields = r.stdout.split("\0"), out = [];
@@ -100,7 +116,8 @@ class Panel {
     this.saved = new Map();
     this.entries = new Map(); this.folders = new Set(); this.pending = new Set();
     this.repo = null; this.git = null;
-    this.scroll = ScrollHandle.new();
+    this.scroll = VirtualListScrollHandle.new();
+    this.treeVersion = 0;
     this.handle = cx.focus_handle();
     this.editInput = InputState.new();
     this.editInput.on("submit", (_e, cx) => this.finishEdit(cx));
@@ -155,6 +172,7 @@ class Panel {
     if (!active || this.loading) return;
     const now = Date.now();
     if (context.catchUp || (context.dirtyAt && now >= context.watchAt) || now >= context.pollAt) this.refresh(cx);
+    else if (context.relist?.size && now >= (context.relistAt ?? 0)) this.relist(context, cx);
   }
 
   watch(root, context, cx) {
@@ -167,13 +185,42 @@ class Panel {
         while (this.context === context && context.watch === watch) {
           watch.pending = watchFolder(root);
           const paths = await watch.pending;
-          if (paths.length && context.watch === watch && this.current(context)) {
-            context.dirtyAt = Date.now() + 1;
-            this.refreshIfDue(cx);
+          if (!paths.length || context.watch !== watch || !this.current(context)) continue;
+          const { git, folders } = this.relevant(paths, root);
+          if (git) context.dirtyAt = Date.now() + 1;
+          else if (folders.size) {
+            context.relist ??= new Set();
+            for (const f of folders) context.relist.add(f);
+            context.relistAt ??= Date.now() + 300;
           }
+          if (git || folders.size) this.refreshIfDue(cx);
         }
       } catch {
         if (context.watch === watch) context.watch = null;
+      }
+    });
+  }
+
+  relevant(paths, root) {
+    return watchImpact(paths, root, { ignored: this.git?.deco.ignored, prefix: this.repo?.prefix, open: this.folders });
+  }
+
+  // Re-reads only the open folders that changed, without asking Git.
+  relist(context, cx) {
+    const folders = [...context.relist];
+    context.relist = null;
+    context.relistAt = null;
+    this.loading = true;
+    this.loadingAt = Date.now();
+    cx.spawn(async cx => {
+      try {
+        for (const path of folders) {
+          if (!this.current(context)) return;
+          await this.loadFolder(path, context).catch(() => {});
+        }
+      } finally {
+        if (this.context === context) this.loading = false;
+        cx.notify();
       }
     });
   }
@@ -187,7 +234,12 @@ class Panel {
     const entries = await directory(under(root, path), on);
     if (!this.current(context) || (path && !this.folders.has(path))) return;
     const used = [...this.entries.entries()].filter(([p]) => p !== path).reduce((n, [, e]) => n + e.length, 0);
-    this.entries.set(path, entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used))).sort((a, b) => Number(b.dir) - Number(a.dir) || byName(a.name, b.name)));
+    const next = entries.slice(0, Math.max(0, Math.min(PER_FOLDER, TOTAL - used))).sort((a, b) => Number(b.dir) - Number(a.dir) || byName(a.name, b.name));
+    const old = this.entries.get(path);
+    if (!old || old.length !== next.length || old.some((e, i) => e.name !== next[i].name || e.dir !== next[i].dir)) {
+      this.entries.set(path, next);
+      this.treeVersion++;
+    }
     if (entries.length > PER_FOLDER || used + entries.length > TOTAL) this.limited = true;
   }
 
@@ -212,7 +264,7 @@ class Panel {
       const saved = this.saved.get(next);
       this.context = { key: next, cwd, on, dirtyAt: 0 }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
       this.pending = new Set(); this.error = null; this.limited = false; this.edit = null;
-      this.repo = null; this.git = null; this.rowLimit = PAGE;
+      this.repo = null; this.git = null; this.flat = null; this.treeVersion++;
       this.loading = false;
       this.changes.visit();
       this.prs.visit();
@@ -243,6 +295,7 @@ class Panel {
     cx.spawn(async cx => {
       try {
         this.watch(cwd, context, cx);
+        context.relist = null;
         const dirtyAtListing = context.dirtyAt;
         for (const path of ["", ...this.folders]) {
           if (!this.current(context)) return;
@@ -287,6 +340,7 @@ class Panel {
   }
 
   toggle(path, cx) {
+    this.treeVersion++;
     if (this.folders.has(path)) {
       for (const folder of [...this.folders]) if (folder === path || folder.startsWith(path + "/")) {
         this.folders.delete(folder);
@@ -297,6 +351,7 @@ class Panel {
   }
 
   expand(path, cx) {
+    this.treeVersion++;
     this.folders.add(path);
     if (this.entries.has(path) || this.pending.has(path)) return;
     const context = this.context;
@@ -304,11 +359,12 @@ class Panel {
     cx.spawn(async cx => {
       try { await this.loadFolder(path, context); }
       catch (e) { if (this.current(context)) this.error = String(e?.message ?? e); }
-      finally { if (this.context === context) this.pending.delete(path); cx.notify(); }
+      finally { if (this.context === context) { this.pending.delete(path); this.treeVersion++; } cx.notify(); }
     });
   }
 
   collapseAll(cx) {
+    this.treeVersion++;
     this.folders = new Set();
     for (const k of [...this.entries.keys()]) if (k) this.entries.delete(k);
     cx.notify();
@@ -555,10 +611,13 @@ class Panel {
 
   // ---- Drawing ----
 
-  editRow(t, depth, dir) {
+  // The name field of a rename or a new file, drawn over its row: a virtual list's rows can't hold an
+  // input or handlers. `at` is the row's index in the tree.
+  editRow(t, depth, dir, at) {
     const edit = this.edit;
     const name = this.editInput.value();
-    return v_flex().flex_none()
+    const top = at * ROW - (this.scroll.offset().y ?? 0);
+    return v_flex().absolute().left(6).right(6).top(top).bg(t.background)
       .child(h_flex().id("files-edit").h(ROW).flex_none().pl(8 + depth * INDENT).pr(8).gap(6).items_center()
         .child(dir ? svg(I("chevron-right")).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
         .child(image(icon(name || (dir ? "folder" : "file"), dir, false)).size(16).flex_none())
@@ -568,77 +627,88 @@ class Panel {
       .when(Boolean(edit.error), el => el.child(div().ml(8 + depth * INDENT + 34).mr(8).mb(2).px(7).py(3).rounded(5).bg(`${t.ansi1}22`).text_size(11.5).text_color(t.foreground).child(edit.error)));
   }
 
-  rows(prefix, depth, out, t, ctx, parentIgnored) {
-    if (out.length >= ctx.limit) { ctx.cut = true; return out; }
-    if (depth > 40) return out;
-    const edit = this.edit;
-    if (edit && edit.kind !== "rename" && edit.dir === prefix) out.push(this.editRow(t, depth, edit.kind === "new-folder"));
-    const deco = this.git?.deco;
-    for (const entry of this.entries.get(prefix) ?? []) {
-      if (out.length >= ctx.limit) { ctx.cut = true; break; }
-      const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-      const rp = this.repoPath(path);
-      const ignored = parentIgnored || Boolean(deco?.ignored.has(rp));
-      if (ignored && this.hideIgnored) continue;
-      if (edit?.kind === "rename" && edit.rel === path) { out.push(this.editRow(t, depth, entry.dir)); if (entry.dir && this.folders.has(path)) this.rows(path, depth + 1, out, t, ctx, ignored); continue; }
-      const open = this.folders.has(path);
-      const fileDeco = !entry.dir && !ignored ? deco?.files.get(rp) : null;
-      const folderTone = entry.dir && !ignored ? deco?.folders.get(rp) : null;
-      const tone = ignored ? "ignored" : fileDeco?.tone ?? folderTone ?? null;
-      const shown = !entry.dir && ctx.current === under(this.root, path);
-      const dropping = entry.dir && this.dragging && this.dragging !== path && this.dropTarget === path;
-      if (this.revealing === path) { this.scroll.scroll_to_item(out.length); this.revealing = null; }
-      const cursor = this.cursor === path;
-      this.visible.push({ path, dir: entry.dir, open, index: out.length, ignored, rp, prefix });
-      out.push(h_flex().id(`file-${path}`).relative().h(ROW).flex_none().pl(8 + depth * INDENT).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
-        .when(shown, el => el.bg(t.selected)).when(cursor && !shown, el => el.bg(t.hover)).when(dropping, el => el.bg(look(t).fieldFocus).border_1().border_color(t.muted))
-        .hover(s => s.bg(shown ? t.selected : t.hover))
-        .on_mouse_down("left", (e, cx) => { this.wasDrag = false; this.pressed = { path, x: e.position?.x, y: e.position?.y }; })
-        .on_mouse_up("left", (_e, cx) => {
-          const from = this.dragging;
-          this.pressed = null;
-          if (!from) return;
-          this.dragging = null; this.dropTarget = null;
-          this.move(from, entry.dir ? path : prefix, cx);
-          cx.notify();
-        })
-        .on_hover((h, cx) => {
-          if (!this.dragging) return;
-          const target = entry.dir ? path : prefix;
-          if (h && this.dropTarget !== target) { this.dropTarget = target; cx.notify(); }
-        })
-        .on_click((e, cx) => {
-          if (this.wasDrag) { this.wasDrag = false; return; }
-          this.cursor = path;
-          this.handle.focus();
-          if (entry.dir) this.toggle(path, cx);
-          else {
-            const keep = e.click_count >= 2;
-            this.open(under(this.root, path), { keep }, cx);
-            // A single click previews and leaves the keyboard here (Enter renames); a double click goes to the file.
-            if (!keep) for (const ms of [120, 400]) cx.timer.after(ms, () => { if (this.cursor === path) this.handle.focus(); });
-          }
-        })
-        .on_mouse_down("right", (_e, cx) => {
-          cx.stop_propagation();
-          const g = !entry.dir && !ignored ? this.changeOf(rp) : null;
-          this.cursor = path;
-          this.menuAt({ rel: path, dir: entry.dir, ignored, tracked: !ignored && !g?.untracked, changed: Boolean(g), staged: Boolean(g?.staged), unstaged: Boolean(g?.unstaged), untracked: Boolean(g?.untracked) });
-        })
-        .when(entry.dir && !this.on, el => el.on_drop((e, cx) => this.drop(e.paths, path, cx)))
-        .children(Array.from({ length: depth }, (_, i) => div().absolute().top(0).bottom(0).left(8 + i * INDENT + 6).w(1).bg(t.border)))
-        .child(entry.dir ? svg(I(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
-        .child(image(icon(path, entry.dir, open, isDark(t))).size(16).flex_none().when(ignored, el => el.opacity(0.6)))
-        .child(div().flex_1().min_w(0).truncate().text_color(tone ? toneColor(t, tone) : t.foreground)
-          .when(Boolean(fileDeco?.strike), el => el.line_through()).child(entry.name))
-        .when(Boolean(fileDeco?.badge), el => el.child(badge(t, fileDeco.badge, fileDeco.tone)))
-        .when(Boolean(folderTone) && !open, el => el.child(folderDot(t, folderTone))));
-      if (entry.dir && open) {
-        if (this.pending.has(path) && !this.entries.has(path)) out.push(h_flex().h(ROW).flex_none().pl(8 + (depth + 1) * INDENT + 18).items_center().child(spinner(t, 11)));
-        this.rows(path, depth + 1, out, t, ctx, ignored);
+  // The tree's rows as data, top to bottom: entries ({ path, depth, entry, dir, open, ignored, rp, prefix }),
+  // { pending } under a folder still loading, and { edit } where a new file's name is typed. Built again
+  // only when the listing, the folds, Git or the edit changed; only the rows on screen become elements.
+  flatRows() {
+    const deco = this.git?.deco, edit = this.edit;
+    const memo = [this.treeVersion, this.git, this.hideIgnored, edit, edit?.kind, edit?.dir, edit?.rel];
+    if (this.flat && this.flatKey.every((v, i) => v === memo[i])) return this.flat;
+    const out = [];
+    const walk = (prefix, depth, parentIgnored) => {
+      if (depth > 40) return;
+      if (edit && edit.kind !== "rename" && edit.dir === prefix) out.push({ edit: true, depth, dir: edit.kind === "new-folder", path: "\0edit" });
+      for (const entry of this.entries.get(prefix) ?? []) {
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        const rp = this.repoPath(path);
+        const ignored = parentIgnored || Boolean(deco?.ignored.has(rp));
+        if (ignored && this.hideIgnored) continue;
+        const open = entry.dir && this.folders.has(path);
+        out.push({ path, depth, entry, dir: entry.dir, open, ignored, rp, prefix, renaming: edit?.kind === "rename" && edit.rel === path });
+        if (open) {
+          if (this.pending.has(path) && !this.entries.has(path)) out.push({ pending: true, depth: depth + 1, path: `\0pending/${path}` });
+          walk(path, depth + 1, ignored);
+        }
       }
-    }
+    };
+    walk("", 0, false);
+    this.flat = out;
+    this.flatKey = memo;
+    this.visible = out.map((r, index) => ({ ...r, index })).filter(r => r.entry);
     return out;
+  }
+
+  // One row, drawn inside the virtual list: no handlers here (the list's wrapper takes the pointer).
+  treeRow(t, r, ctx) {
+    if (r.pending) return h_flex().h(ROW).flex_none().pl(8 + r.depth * INDENT + 18).items_center().child(spinner(t, 11));
+    if (r.edit || r.renaming) return div().h(ROW).flex_none();
+    const { path, depth, entry, ignored, rp, open } = r;
+    const deco = this.git?.deco;
+    const fileDeco = !entry.dir && !ignored ? deco?.files.get(rp) : null;
+    const folderTone = entry.dir && !ignored ? deco?.folders.get(rp) : null;
+    const tone = ignored ? "ignored" : fileDeco?.tone ?? folderTone ?? null;
+    const shown = !entry.dir && ctx.current === path;
+    const dropping = entry.dir && this.dragging && this.dragging !== path && this.dropTarget === path;
+    const cursor = this.cursor === path;
+    return h_flex().relative().h(ROW).flex_none().pl(8 + depth * INDENT).pr(8).gap(6).items_center().rounded(6).cursor_pointer()
+      .when(shown, el => el.bg(t.selected)).when(cursor && !shown, el => el.bg(t.hover)).when(dropping, el => el.bg(look(t).fieldFocus).border_1().border_color(t.muted))
+      .hover(s => s.bg(shown ? t.selected : t.hover))
+      .children(Array.from({ length: depth }, (_, i) => div().absolute().top(0).bottom(0).left(8 + i * INDENT + 6).w(1).bg(t.border)))
+      .child(entry.dir ? svg(I(open ? "chevron-down" : "chevron-right")).size(12).flex_none().text_color(t.dim) : div().w(12).flex_none())
+      .child(image(icon(path, entry.dir, open, isDark(t))).size(16).flex_none().when(ignored, el => el.opacity(0.6)))
+      .child(div().flex_1().min_w(0).truncate().text_color(tone ? toneColor(t, tone) : t.foreground)
+        .when(Boolean(fileDeco?.strike), el => el.line_through()).child(entry.name))
+      .when(Boolean(fileDeco?.badge), el => el.child(badge(t, fileDeco.badge, fileDeco.tone)))
+      .when(Boolean(folderTone) && !open, el => el.child(folderDot(t, folderTone)));
+  }
+
+  // The row under a pointer event on the list's wrapper, or null below the last row.
+  rowAt(e) {
+    const y = (e.local_position?.y ?? -1) / (settings().zoom || 1);
+    if (y < 0) return null;
+    const flat = this.flat ?? [];
+    const r = flat[Math.floor((y + (this.scroll.offset().y ?? 0)) / ROW)];
+    return r?.entry ? r : null;
+  }
+
+  clickRow(r, cx) {
+    if (this.wasDrag) { this.wasDrag = false; return; }
+    const now = Date.now();
+    const double = this.lastClick?.path === r.path && now - this.lastClick.at < 450;
+    this.lastClick = double ? null : { path: r.path, at: now };
+    this.cursor = r.path;
+    this.handle.focus();
+    if (r.dir) { if (!double) this.toggle(r.path, cx); return; }
+    this.open(under(this.root, r.path), { keep: double }, cx);
+    // A single click previews and leaves the keyboard here (Enter renames); a double click goes to the file.
+    if (!double) for (const ms of [120, 400]) cx.timer.after(ms, () => { if (this.cursor === r.path) this.handle.focus(); });
+    cx.notify();
+  }
+
+  rowMenu(r) {
+    const g = !r.dir && !r.ignored ? this.changeOf(r.rp) : null;
+    this.cursor = r.path;
+    this.menuAt({ rel: r.path, dir: r.dir, ignored: r.ignored, tracked: !r.ignored && !g?.untracked, changed: Boolean(g), staged: Boolean(g?.staged), unstaged: Boolean(g?.unstaged), untracked: Boolean(g?.untracked) });
   }
 
   // The explorer's keys, as on macOS: arrows move and fold, Enter (or F2) renames, Space previews,
@@ -793,23 +863,66 @@ class Panel {
       .when(folder !== spaces().find(s => s.active)?.name, el => el.child(folderLabel));
   }
 
+  // A virtual list: however many files are open, only the ~40 rows on screen are built and painted.
+  // Rows can't hold handlers, so the wrapper finds the row under the pointer (fixed ROW heights).
   tree(t) {
-    this.visible = [];
-    const ctx = { current: this.followed, limit: this.rowLimit ?? PAGE, cut: false };
-    const rows = this.rows("", 0, [], t, ctx, false);
-    // A file being revealed below the cut: the next render draws another page, until it's reached.
-    if (ctx.cut && this.revealing) { this.rowLimit = ctx.limit + PAGE; this.repaint = true; }
-    if (ctx.cut) rows.push(moreRow(t, "files-more", `Showing ${rows.length} rows · show ${PAGE} more`, () => { this.rowLimit = ctx.limit + PAGE; }));
+    const flat = this.flatRows();
+    const current = this.followed && this.root && this.followed.startsWith(this.root + "/") ? this.followed.slice(this.root.length + 1) : null;
+    if (this.revealing) {
+      const at = flat.findIndex(r => r.path === this.revealing);
+      if (at >= 0) { this.scroll.scroll_to_item(at, "center"); this.revealing = null; }
+    }
+    const ctx = { current };
+    const editAt = this.edit ? flat.findIndex(r => r.edit || r.renaming) : -1;
     const empty = !this.entries.get("")?.length && !this.edit;
-    return div().flex_1().min_h(0).relative()
-      .child(v_flex().id("files-tree").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).px(6).pb(6).children(rows)
-        .when(Boolean(this.error) || empty, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
-        .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))
-        // The empty space below the rows: right-click there for the folder itself, drop files in.
-        .child(div().id("files-blank").flex_1().min_h(40)
-          .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.menuAt({ rel: "", dir: true, root: true }); })
-          .on_mouse_up("left", (_e, cx) => { if (this.dragging) { const from = this.dragging; this.dragging = null; this.dropTarget = null; this.move(from, "", cx); cx.notify(); } })
-          .when(!this.on, el => el.on_drop((e, cx) => this.drop(e.paths, "", cx)))))
+    const height = Math.max(0, (this.treeHeight ?? 0) - 6);
+    const target = r => r ? (r.dir ? r.path : r.prefix) : "";
+    return div().id("files-tree-box").flex_1().min_h(0).relative()
+      .on_size_change((size, cx) => {
+        const h = size.height / (settings().zoom || 1);
+        if (h !== this.treeHeight) { this.treeHeight = h; cx.notify(); }
+      })
+      .child(div().id("files-tree-hit").absolute().inset_0().px(6)
+        .on_mouse_down("left", (e) => {
+          const r = this.rowAt(e);
+          this.wasDrag = false;
+          this.pressed = r ? { path: r.path, x: e.position?.x, y: e.position?.y } : null;
+        })
+        .on_mouse_up("left", (e, cx) => {
+          const from = this.dragging;
+          this.pressed = null;
+          if (!from) return;
+          this.dragging = null; this.dropTarget = null;
+          this.move(from, target(this.rowAt(e)), cx);
+          cx.notify();
+        })
+        .on_mouse_move((e, cx) => {
+          const r = this.rowAt(e);
+          this.overRow = r;
+          if (!this.dragging) return;
+          const to = target(r);
+          if (this.dropTarget !== to) { this.dropTarget = to; cx.notify(); }
+        })
+        .on_mouse_down("right", (e, cx) => {
+          cx.stop_propagation();
+          const r = this.rowAt(e);
+          if (r) this.rowMenu(r);
+          else this.menuAt({ rel: "", dir: true, root: true });
+        })
+        .when(!this.on, el => el.on_drop((e, cx) => this.drop(e.paths, target(this.overRow), cx)))
+        // The name field sits over its row and follows it when the list scrolls.
+        .on_scroll_wheel((_e, cx) => { if (this.edit) cx.timer.after(16, cx => cx.notify()); })
+        .child(v_virtual_list("files-tree", flat.length, ROW, i => flat[i].path, range => {
+          const out = [];
+          for (let i = range.start; i < range.end; i++) out.push(this.treeRow(t, flat[i], ctx));
+          return out;
+        }).track_scroll(this.scroll).h(height).w_full()
+          .on_item_click((key, cx) => { const r = flat.find(x => x.path === key); if (r?.entry) this.clickRow(r, cx); })))
+      .when(editAt >= 0, el => el.child(this.editRow(t, flat[editAt].depth, this.edit.kind === "new-folder" || Boolean(flat[editAt].dir), editAt)))
+      .when(Boolean(this.error) || empty, el => el.child(div().absolute().top(0).left(6).right(6).p(8).text_size(12).text_color(t.dim)
+        .child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
+      .when(this.limited, el => el.child(div().absolute().bottom(0).left(6).right(6).p(8).bg(t.background).text_size(11).text_color(t.dim)
+        .child("File list limited to 5,000 entries per folder and 50,000 total")))
       .child(Scrollbar.vertical("files-tree").absolute().inset_0());
   }
 

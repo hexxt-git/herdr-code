@@ -2,6 +2,7 @@ import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, nextCommand, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
 import { SkyLayer } from "./sky-layer.js";
+import { Spinners, spinnersFor, spinner } from "./spinner.js";
 import { Entrance, popIn, below } from "./motion.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
@@ -64,6 +65,7 @@ function readOpen() {
 export default class Tabs extends View {
   init(_props, cx) {
     this.skyLayer = new SkyLayer();
+    if (!props()?.hidden) this.spinners = new Spinners(cx);
     this.open = readOpen();
     this.swapSeen = shared("panel.swap")?.n ?? 0;
     this.sent = {};
@@ -400,6 +402,7 @@ export default class Tabs extends View {
   render(cx) {
     const t = theme();
     if (this.menu) return this.renderMenu(t);
+    spinnersFor(this.spinners ?? null);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
     this.sendNewTabsLast();
@@ -499,7 +502,7 @@ export default class Tabs extends View {
           .accessibility_label("Close tab").tooltip("Close tab")
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); this.closeTab(c); })
           .child(this.hoverTab !== c.id && dirty ? div().size(7).rounded(4).bg(ink)
-            : this.hoverTab !== c.id && c.status === "working" ? svg("mods/workspace-chrome/spinner.svg").size(12).text_color(t.working).spin(900)
+            : this.hoverTab !== c.id && c.status === "working" ? spinner(t)
             : this.hoverTab !== c.id && (c.status === "blocked" || c.status === "done") ? div().size(6).rounded(3).bg(t[c.status])
             : svg("mods/pane/close.svg").size(12))));
       return h_flex().id(`tab-slot-${c.id}`).relative().h(TAB_HEIGHT).items_start().flex_none()

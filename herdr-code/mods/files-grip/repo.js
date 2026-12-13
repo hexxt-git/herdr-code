@@ -93,10 +93,13 @@ export async function repoStatus(root, on, { after, visiting, urgent, allowInact
         } catch (error) {
           next.error = error;
         } finally {
+          // While files keep changing (an agent at work, a build), scans are at least 1.5 s apart, and
+          // further on a slow repository. A local repository is watched, so its timed poll is only a
+          // fallback; another machine's isn't.
           const finished = Date.now(), duration = finished - next.started;
-          const delay = duration < 500 ? 0 : Math.min(60000, 5 * duration);
+          const delay = Math.min(60000, Math.max(1500, 4 * duration));
           next.watchAt = finished + delay;
-          next.pollAt = finished + Math.max(10000, delay);
+          next.pollAt = finished + Math.max(on ? 10000 : 30000, delay);
           if (next.status?.code !== 0 && scans.get(repo) === next) scans.delete(repo);
         }
       });

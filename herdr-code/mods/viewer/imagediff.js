@@ -24,7 +24,9 @@ async function helper() {
 }
 
 // Which two versions a diff tab compares: a Git object ("HEAD:a.png", ":a.png"), the file on disk, or none.
-export function sides(against, rel, orig) {
+// `commit`: a commit's change, against its first parent (a new file's or a root commit's missing side reads as none).
+export function sides(against, rel, orig, commit = null) {
+  if (against === "commit") return { before: `${commit}^:${orig ?? rel}`, after: `${commit}:${rel}` };
   if (against === "staged") return { before: `HEAD:${orig ?? rel}`, after: `:${rel}` };
   if (against === "head") return { before: `HEAD:${rel}`, after: "file" };
   if (against === "untracked") return { before: null, after: "file" };
@@ -44,8 +46,8 @@ export function changeText(info) {
 const rect = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
 
 export class ImageDiff {
-  constructor(v, { root, rel, on, against, orig = null }) {
-    Object.assign(this, { v, root, rel, on, against, orig });
+  constructor(v, { root, rel, on, against, orig = null, commit = null }) {
+    Object.assign(this, { v, root, rel, on, against, orig, commit });
     this.mode = pref("imagediff.mode", "swipe");
     this.split = 0.5;
     this.fade = 0.5;
@@ -62,7 +64,7 @@ export class ImageDiff {
       const abs = `${appHome()}/${rel}`, ext = extOf(this.rel) || "png";
       // Through Herdr's fs, as cacheFor does: pictures in a folder made by another process may never load.
       await mkdir(abs, { recursive: true });
-      const { before, after } = sides(this.against, this.rel, this.orig);
+      const { before, after } = sides(this.against, this.rel, this.orig, this.commit);
       const blob = async (spec, name) => {
         if (!spec) return "-";
         if (spec === "file") return (await exists(`${this.root}/${this.rel}`)) ? `${this.root}/${this.rel}` : "-";

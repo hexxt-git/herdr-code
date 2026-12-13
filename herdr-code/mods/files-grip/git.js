@@ -117,6 +117,22 @@ export function groups(entries) {
   return { merge: merge.sort(byPath), staged: staged.sort(byPath), changes: changes.sort(byPath) };
 }
 
+// `git show --format= --name-status -z -M`: a letter and its path; a rename or copy (letter plus score)
+// has the old path, then the new. Items as groups() makes them.
+export function parseNameStatus(stdout) {
+  const fields = stdout.split("\0"), out = [];
+  for (let i = 0; i < fields.length; i++) {
+    const s = fields[i].replace(/^\n+/, "");
+    if (!s) continue;
+    const d = LETTER[s[0]] ?? LETTER.M;
+    const item = { letter: d.badge, tone: d.tone, strike: d.tone === "deleted" };
+    if (s[0] === "R" || s[0] === "C") { item.orig = fields[++i]; item.path = fields[++i]; }
+    else item.path = fields[++i];
+    if (item.path) out.push(item);
+  }
+  return out;
+}
+
 function conflictHow(xy) {
   return { DD: "both deleted", AU: "added by us", UD: "deleted by them", UA: "added by them", DU: "deleted by us", AA: "both added", UU: "both modified" }[xy] ?? "conflict";
 }
@@ -276,6 +292,38 @@ export function graphLayout(commits) {
     const width = Math.max(col + 1, lanes.length, ...segs.map(s => Math.max(s.from, s.to) + 1));
     return { col, width, segs };
   });
+}
+
+// Paths under .git whose change can change `git status` or the branch line; objects, logs and lock
+// files are written constantly and change neither.
+const GIT_STATE = /^(index|HEAD|ORIG_HEAD|MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|REBASE_HEAD|FETCH_HEAD|packed-refs|info\/exclude)$|^refs\/|^rebase-(merge|apply)|^worktrees\/[^/]+\/(index|HEAD)$/;
+const parentOf = path => path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
+
+// What a batch of changed paths (absolute, under the watched `root`) means for the Files panel: `git` when
+// `git status` could answer differently, `folders` the open folders (relative to root, "" for root) whose
+// listing changed. Builds and package managers write constantly into ignored folders (node_modules, dist,
+// .next), and Git into its objects and logs: none of that changes `git status`.
+// `ignored`: the repo paths `git status --ignored=matching` reported; `prefix`: root's path in the repo;
+// `open`: the open folders.
+export function watchImpact(paths, root, { ignored = null, prefix = "", open = new Set() } = {}) {
+  const folders = new Set();
+  let git = false;
+  for (const abs of paths) {
+    if (abs === root || !abs.startsWith(root + "/")) return { git: true, folders: new Set(["", ...open]) };
+    const rel = abs.slice(root.length + 1);
+    const inner = rel.startsWith(".git/") ? rel.slice(5) : rel.includes("/.git/") ? rel.slice(rel.indexOf("/.git/") + 6) : null;
+    if (inner !== null || rel === ".git" || rel.endsWith("/.git")) {
+      if (inner !== null && GIT_STATE.test(inner)) git = true;
+      continue;
+    }
+    const parent = parentOf(rel);
+    if (parent === "" || open.has(parent)) folders.add(parent);
+    if (git) continue;
+    let hidden = false;
+    if (ignored) for (let p = prefix ? `${prefix}/${rel}` : rel; p && !hidden; p = parentOf(p)) hidden = ignored.has(p);
+    if (!hidden) git = true;
+  }
+  return { git, folders };
 }
 
 // Quick Open's "path:line:col" (or just ":line").

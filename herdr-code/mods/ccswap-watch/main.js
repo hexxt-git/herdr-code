@@ -35,8 +35,9 @@ export default class CcswapWatch extends View {
     this.barWidths = {};
     this.pending = null;
     if (checking()) return;
-    cx.timer.every(15000, (cx) => {
-      if (window()?.visible !== false) this.refresh(cx);
+    // ccswap costs ~150 ms of CPU a run and usage moves slowly: once a minute, while the window is in front.
+    cx.timer.every(60000, (cx) => {
+      if (window()?.visible !== false && window()?.active !== false) this.refresh(cx);
     });
     this.refresh(cx);
   }
@@ -45,19 +46,21 @@ export default class CcswapWatch extends View {
     if (this.refreshing) return;
     this.refreshing = true;
     cx.spawn(async (cx) => {
+      const before = `${this.raw}|${this.error}`;
       try {
         const r = await exec(`${home()}/.local/bin/ccswap`, ["list", "--json"], { timeout: 20000 });
         if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || `ccswap list exited with ${r.code}`);
-        this.data = JSON.parse(r.stdout);
+        if (r.stdout !== this.raw) this.data = JSON.parse(r.stdout);
+        this.raw = r.stdout;
         this.error = null;
       } catch (e) {
         this.error = /ENOENT|not found|No such file/i.test(String(e?.message ?? e))
-          ? "Not set up: install ccswap at ~/.local/bin/ccswap (see the herdr-code README)"
+          ? "Not set up: install ccswap at ~/.local/bin/ccswap (see the herdr-config README)"
           : String(e?.message ?? e);
       } finally {
         this.refreshing = false;
       }
-      cx.notify();
+      if (`${this.raw}|${this.error}` !== before) cx.notify();
     });
   }
 

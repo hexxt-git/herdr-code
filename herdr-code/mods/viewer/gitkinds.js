@@ -313,7 +313,20 @@ export class CommitKind {
     this.ref = p.commit;
     this.stash = Boolean(p.stash);
     this.file = p.file ?? null;
+    this.orig = p.orig ?? null;
     this.split = splitPreference();
+    // One picture changed in a commit: compared as pictures, as the working-tree diff does.
+    this.image = !this.stash && this.file && kindOf(this.file) === "image"
+      ? new ImageDiff(v, { root: this.root, rel: this.file, on: v.on, against: "commit", orig: this.orig, commit: this.ref })
+      : null;
+  }
+
+  key(e, cx) {
+    return this.image?.info ? this.image.key(e, cx) : false;
+  }
+
+  command(c, cx) {
+    if (this.image && c.startsWith("image-")) this.image.setMode(c.slice(6), cx);
   }
 
   async load(cx) {
@@ -323,9 +336,17 @@ export class CommitKind {
       if (head.code !== 0) throw new Error(head.stderr.trim() || "Unknown commit");
       const [sha, short, author, mail, time, parents, body] = head.stdout.replace(/\x1e\s*$/, "").split("\x1f");
       this.info = { sha, short, author, mail, time: Number(time), parents: parents.split(" ").filter(Boolean), message: (body ?? "").trim() };
+      if (this.image) {
+        await this.image.load(cx);
+        this.view = new DiffView(parseDiff(""), { split: this.split });
+        this.error = null;
+        return;
+      }
       const args = this.stash
         ? ["stash", "show", "-p", "--include-untracked", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", this.ref]
-        : ["show", "--format=", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "--first-parent", "-m", this.ref, ...(this.file ? ["--", this.file] : [])];
+        // A renamed file names both paths, so Git pairs them as a rename rather than an add.
+        : ["show", "--format=", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-M", "--first-parent", "-m", this.ref,
+          ...(this.file ? ["--", ...(this.orig ? [this.orig] : []), this.file] : [])];
       const r = await git(this.root, this.v.on, args, 60000);
       if (r.code !== 0) throw new Error(r.stderr.trim() || "git show failed");
       this.view = new DiffView(parseDiff(r.stdout), { split: this.view?.split ?? this.split });
@@ -357,11 +378,27 @@ export class CommitKind {
             .on_click(() => { copyText(i.sha).catch(() => {}); notify({ title: "Commit id copied", body: i.sha, level: "success", timeout: 2500 }); })
             .child(i.short))
           .when(this.stash, el => el.child(div().child(this.ref)))))
-      .child(div().flex_1().min_h(0).child(this.view.body(t, { width: this.v.size.width, height: this.v.size.height - HEAD })));
+      .child(div().flex_1().min_h(0).child(this.changes(t, { width: this.v.size.width, height: this.v.size.height - HEAD })));
+  }
+
+  // The commit's changes under its message: pictures for one image, a note for a binary file Git
+  // can't show as text, else the diff.
+  changes(t, size) {
+    if (this.image) return this.image.body(t, size);
+    const view = this.view;
+    if (!view.rows.some(r => r.hunk !== undefined)) {
+      const f = view.files[0], many = view.files.length > 1;
+      if (!many) return message(t, f?.binary ? "Binary file" : "No changes", f?.binary ? "Git can't show a text diff for it." : "This commit doesn't change the file's text.");
+    }
+    return view.body(t, size);
   }
 
   status(t) {
     const left = [div().child(this.stash ? "Stash" : "Commit")];
+    if (this.image) {
+      const shown = this.image.status(t);
+      return { left: [...left, ...shown.left], right: [...shown.right, chip(t, "commit-all", "All files", cx => { this.file = null; this.image = null; this.view = null; this.v.startLoad(cx); }), sep(t)] };
+    }
     if (this.view) {
       const n = this.view.files.length, { adds, dels } = this.view.totals();
       left.push(div().child(`${n} file${n === 1 ? "" : "s"}`),

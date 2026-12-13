@@ -37,6 +37,7 @@ export default class VideoBar extends View {
     this.hover = null;
     this.trackW = 300;
     this.volW = 64;
+    this.idle = 0;
     cx.timer.every(250, cx => this.poll(cx));
   }
 
@@ -47,6 +48,8 @@ export default class VideoBar extends View {
   // Reads the player's state for the shown video; redraws while it plays (the time moves) or when
   // anything changed.
   poll(cx) {
+    // With no video shown, looking once a second is enough (each look copies every pane).
+    if (!this.state && ++this.idle % 4) return;
     const pane = videoPane();
     if (!pane) {
       if (this.state) { this.state = null; this.terminal = null; cx.notify(); }

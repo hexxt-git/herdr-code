@@ -7,6 +7,7 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { spaces, machines, panes, run, openOverlay, exec, hc, shared, setShared, watchFolder, window, checking, layoutOptions, pickFiles, notify, home } from "herdr";
 import { Logos } from "./logos.js";
+import { spinner } from "./spinner.js";
 
 // A picture drawn for the first time paints a frame or two late, with nothing to say when: the sidebar
 // redraws shortly after a new logo appears (or it can stay blank until something else redraws).
@@ -89,6 +90,8 @@ const FALLBACK = 60000;
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
 const AT_ONCE = 6;
+// Paths in a git folder whose change can move a branch name or its ahead/behind counts.
+const REF_CHANGE = /^(HEAD|ORIG_HEAD|FETCH_HEAD|packed-refs)$|^refs\/|^worktrees\/[^/]+\/HEAD$/;
 
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
 async function both(a, b) {
@@ -183,8 +186,9 @@ export class SpaceList {
     if (checking()) return;
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => { if (window()?.visible) this.refreshMachines(cx); });
-    // Refresh only when the refs could have changed (see `due`).
-    cx.timer.every(250, cx => { if (window()?.visible) this.checkNew(cx); });
+    // Refresh only when the refs could have changed (see `due`). Each look copies every space and pane,
+    // so once a second is enough for a cd or an agent's turn ending to show.
+    cx.timer.every(1000, cx => { if (window()?.visible) this.checkNew(cx); });
   }
 
   save(key, value) {
@@ -392,14 +396,22 @@ export class SpaceList {
       let current = pending;
       try {
         for (;;) {
-          await current;
+          const paths = await current;
           if (this.watching.get(repo) !== current) return;
           const mine = JSON.stringify([null, repo]);
           const keys = Object.keys(this.git).filter((k) => this.git[k]?.repo === mine);
           if (!keys.length) break;
-          this.refreshGit(keys, cx);
+          // Only refs move the branch and ahead/behind. Every `git status` an agent runs rewrites the
+          // index, and commits write objects and logs: those batches are let go. A burst of ref changes
+          // (a rebase, a fetch) is looked at once, a second after it starts.
+          const moved = paths.some((p) => p === repo || REF_CHANGE.test(p.slice(repo.length + 1)));
           current = watchFolder(repo);
           this.watching.set(repo, current);
+          if (moved) {
+            await cx.sleep(1000);
+            if (this.watching.get(repo) !== current) return;
+            this.refreshGit(keys, cx);
+          }
         }
       } catch {}
       if (this.watching.get(repo) === current) this.watching.delete(repo);
@@ -425,8 +437,11 @@ export class SpaceList {
         this.shown.add(w.id);
       const { machine, cwd } = locations[i];
       const g = this.git[key] ?? null;
-      return { w, i, g, group: machine === null ? groupOf(cwd, checkoutOf(g)) : null };
+      return { w, i, g, cwd, group: machine === null ? groupOf(cwd, checkoutOf(g)) : null };
     });
+    // A space opened on a group's own folder (~/code/work itself) sits in that group, not its parent's.
+    const groups = new Set(list.map((r) => r.group));
+    for (const r of list) if (r.group !== null && r.group !== "home" && groups.has(r.cwd)) r.group = r.cwd;
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
     const worktrees = new Map();
@@ -693,7 +708,7 @@ export class SpaceList {
             .child(spaceMark(this.logoOf[w.id], w.name, t, fill, 16))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? t.foreground : t.muted).child(displayName(w)))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
-          .when(w.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
+          .when(w.status === "working", el => el.child(spinner(t)))
           .when(w.status === "blocked" || w.status === "done", el => el.child(h_flex().size(12).flex_none().items_center().justify_center()
             .child(div().size(6).rounded(3).bg(t[w.status])))),
       );

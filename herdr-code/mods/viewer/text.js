@@ -10,6 +10,12 @@ import { stat } from "./sys.js";
 
 const LIMIT = 1024 * 1024;
 
+export function countLines(text) {
+  let n = 1;
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) n++;
+  return n;
+}
+
 function indentOf(text) {
   const lines = text.split("\n", 400);
   if (lines.filter(l => l.startsWith("\t")).length > lines.filter(l => l.startsWith("  ")).length) return { size: 4, hard: true };
@@ -34,7 +40,7 @@ export class TextKind {
   goto(line, col = 1, len = 0) {
     if (!this.state) { this.pendingGoto = { line, col, len }; return; }
     if (this.gitMode !== "edit") this.gitMode = "edit";
-    const text = this.currentText(), start = offsetOf(text, line, col);
+    const text = this.bufferText(), start = offsetOf(text, line, col);
     this.state.set_selected_range({ start, end: Math.min(text.length, start + len) });
     this.state.focus();
   }
@@ -103,8 +109,9 @@ export class TextKind {
       tab_size: indent.size, hard_tabs: indent.hard,
       syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6, boolean: t.ansi1, heading: t.ansi4, link: t.ansi6 },
     });
-    this.lines = text.split("\n").length;
-    this.history = { undos: [], redos: [], base: { text, range: { start: 0, end: 0 } }, burst: false, at: 0 };
+    this.lines = countLines(text);
+    this.textCache = null;
+    this.history ={ undos: [], redos: [], base: { text, range: { start: 0, end: 0 } }, burst: false, at: 0 };
     this.state.on("change", (_e, cx) => { this.record(cx); this.changed(cx); });
   }
 
@@ -168,23 +175,41 @@ export class TextKind {
     return this.state.value();
   }
 
-  replaceText(text) {
-    this.state.set_value(text);
-    this.lines = text.split("\n").length;
+  // The buffer, copied out of the editor once per edit rather than once per caller.
+  bufferText() {
+    return this.textCache ??= this.currentText();
   }
 
+  replaceText(text) {
+    this.state.set_value(text);
+    this.textCache = null;
+    this.lines = countLines(text);
+  }
+
+  // Runs per keystroke, so it only notes the edit; copying and scanning the whole buffer waits for a
+  // pause in typing.
   changed(cx) {
-    const value = this.currentText();
-    const dirty = value !== this.saved;
-    this.lines = value.split("\n").length;
-    if (dirty !== this.dirty) {
-      this.dirty = dirty;
-      markDirty(this.v.path, dirty);
-      if (dirty) pin(this.v.path);
+    this.textCache = null;
+    if (!this.dirty) {
+      this.dirty = true;
+      markDirty(this.v.path, true);
+      pin(this.v.path);
+      cx.notify();
     }
-    this.keepDraft(cx);
-    this.git.edited(cx);
-    cx.notify();
+    const seq = this.editSeq = (this.editSeq ?? 0) + 1;
+    cx.timer.after(150, cx => {
+      if (seq !== this.editSeq || this.closed || !this.state) return;
+      const value = this.bufferText();
+      const dirty = value !== this.saved;
+      this.lines = countLines(value);
+      if (dirty !== this.dirty) {
+        this.dirty = dirty;
+        markDirty(this.v.path, dirty);
+      }
+      this.keepDraft(cx);
+      this.git.edited(cx, value);
+      cx.notify();
+    });
   }
 
   // localStorage is already scoped to this mod and its props, so to this file.
@@ -192,41 +217,56 @@ export class TextKind {
     try { return JSON.parse(localStorage.getItem("draft") ?? "null"); } catch { return null; }
   }
 
+  // Written once typing has paused for 2 s: each write serializes the whole buffer.
   keepDraft(cx) {
-    if (this.draftDue) return;
-    this.draftDue = true;
-    cx.timer.after(400, () => {
-      this.draftDue = false;
-      if (this.closed) return;
-      if (this.dirty) localStorage.setItem("draft", JSON.stringify({ base: this.mtime, text: this.currentText() }));
+    const seq = this.draftSeq = (this.draftSeq ?? 0) + 1;
+    cx.timer.after(2000, () => {
+      if (seq !== this.draftSeq || this.closed) return;
+      if (this.dirty) localStorage.setItem("draft", JSON.stringify({ base: this.mtime, text: this.bufferText() }));
       else localStorage.removeItem("draft");
     });
   }
 
-  // From the view's clock. Every 2.5 s it polls the file's mtime: a clean buffer follows the disk,
-  // a dirty one offers a choice.
+  // Shown again after sitting in a background tab: look at the disk on the next tick.
+  revisit() {
+    this.due = true;
+  }
+
+  // From the view's clock, only while this tab is shown. Every 2 s one `stat` covers the file and the
+  // repository's index and HEAD: a clean buffer follows the disk, a dirty one offers a choice, and Git
+  // is asked again only when the index or HEAD moved (a stage, a commit, a checkout).
   tick(cx, n, shown) {
-    const moved = shown && this.gitMode === "edit" && this.git.tick(cx);
-    // Git state also changes without the file changing (a commit, a stage): look again every 5 s.
-    if (shown && n % 20 === 0 && this.git.repo && window()?.active !== false && !this.gitChecking) {
-      this.gitChecking = true;
-      cx.spawn(async cx => { try { await this.git.refresh(cx); } finally { this.gitChecking = false; } });
-    }
-    if (!shown || n % 10 || this.v.on || !this.state || window()?.active === false || this.saving || this.checking) return moved;
+    if (!shown) return false;
+    const moved = this.gitMode === "edit" && this.git.tick(cx);
+    if ((n % 8 && !this.due) || this.v.on || !this.state || window()?.active === false || this.saving || this.checking) return moved;
+    this.due = false;
     this.checking = true;
     cx.spawn(async cx => {
       try {
-        const st = await this.stamp();
-        if (!st || st === this.mtime) return;
-        this.mtime = st;
-        const text = await readTextFile(this.v.path).catch(() => null);
-        if (text === null || text === this.saved) return;
-        if (this.dirty) { this.conflict = text; cx.notify(); return; }
-        this.saved = text;
-        this.replaceText(text);
-        this.git.scanConflicts();
-        await this.git.refresh(cx);
-        cx.notify();
+        const gitdir = this.git.repo?.gitdir;
+        const r = await stat("%m %z", gitdir ? [this.v.path, `${gitdir}/index`, `${gitdir}/HEAD`] : [this.v.path]).catch(() => null);
+        if (!r) return;
+        const lines = r.stdout.trim().split("\n");
+        // A repository with nothing staged yet has no index file: stat then fails for it, so the file
+        // is asked alone.
+        const st = r.code === 0 ? lines[0] : gitdir ? await this.stamp() : null;
+        const gitStamp = gitdir ? (r.code === 0 ? lines.slice(1).join("|") : r.stdout) : null;
+        const gitMoved = this.gitStamp !== undefined && gitStamp !== this.gitStamp;
+        this.gitStamp = gitStamp;
+        if (st && st !== this.mtime) {
+          this.mtime = st;
+          const text = await readTextFile(this.v.path).catch(() => null);
+          if (text !== null && text !== this.saved) {
+            if (this.dirty) { this.conflict = text; cx.notify(); return; }
+            this.saved = text;
+            this.replaceText(text);
+            this.git.scanConflicts();
+            await this.git.refresh(cx);
+            cx.notify();
+            return;
+          }
+        }
+        if (gitMoved && this.git.repo) await this.git.refresh(cx);
       } finally {
         this.checking = false;
       }

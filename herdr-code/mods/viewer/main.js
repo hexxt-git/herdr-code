@@ -2,7 +2,7 @@
 // The Files panel (files-grip) opens these with props { path, on, root }.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, props, theme, settings, nextCommand, panes, spaces, run, checking, shared, setShared, window, openOverlay } from "herdr";
+import { exec, props, theme, settings, nextCommand, panes, spaces, run, checking, shared, setShared, window, openOverlay, focused } from "herdr";
 import { kindOf, baseName, pruneCache, iconButton, message } from "./util.js";
 import { openPath, revealPath } from "./sys.js";
 import { TextKind } from "./text.js";
@@ -61,7 +61,9 @@ export default class Viewer extends View {
     cx.timer.every(250, cx => {
       if (this.ticker !== me) return;
       n++;
-      const shown = window()?.visible !== false;
+      const shown = this.onScreen();
+      if (shown && !this.wasShown) this.impl?.revisit?.();
+      this.wasShown = shown;
       // Picture bursts are short, so they run hidden too; a view left stale while hidden stays stale.
       let redraw = this.redraws > 0;
       if (redraw) this.redraws--;
@@ -75,6 +77,24 @@ export default class Viewer extends View {
       if (shown && this.owed) { this.owed = false; redraw = true; }
       if (redraw) cx.notify();
     });
+  }
+
+  // Whether this copy's tab is the one shown. Copies in background tabs stay alive, and polling from
+  // all of them adds up, so they wait until shown. A viewer with no record in viewer.tabs counts as shown.
+  onScreen() {
+    if (window()?.visible === false) return false;
+    const tabs = shared("viewer.tabs");
+    if (!tabs) return true;
+    const view = this.props.view ?? null;
+    let mine = false;
+    const tab = focused()?.tab;
+    for (const id in tabs) {
+      const e = tabs[id];
+      if (e.path !== this.path || (e.view ?? null) !== view) continue;
+      if (id === tab) return true;
+      mine = true;
+    }
+    return !mine;
   }
 
   // A picture file Herdr hasn't shown before paints only on a later frame, with nothing to say when:

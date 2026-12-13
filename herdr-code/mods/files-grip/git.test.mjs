@@ -1,6 +1,6 @@
 // node mods/files-grip/git.test.mjs
 import assert from "node:assert/strict";
-import { parseStatus, fileDecoration, decorations, groups, pathTree, relTime, parseRipgrep, splitLine, parseBranches, parseGraphLog, graphLayout, byName } from "./git.js";
+import { parseStatus, fileDecoration, decorations, groups, pathTree, relTime, parseRipgrep, splitLine, parseBranches, parseGraphLog, graphLayout, byName, parseNameStatus, watchImpact } from "./git.js";
 
 const z = lines => lines.join("\0") + "\0";
 
@@ -137,6 +137,33 @@ const z = lines => lines.join("\0") + "\0";
   // Names equal but for case still get a stable order.
   assert.notEqual(byName("a.js", "A.js"), 0);
   assert.ok(byName("v1.2", "v1.10") < 0);
+}
+
+{
+  const items = parseNameStatus(z(["M", "src/app.ts", "R087", "lib/old.ts", "lib/new.ts", "D", "gone.ts", "A", "new file.ts"]));
+  assert.deepEqual(items.map(i => [i.letter, i.path, i.orig]), [["M", "src/app.ts", undefined], ["R", "lib/new.ts", "lib/old.ts"], ["D", "gone.ts", undefined], ["A", "new file.ts", undefined]]);
+  assert.equal(items[2].strike, true);
+  assert.deepEqual(parseNameStatus(""), []);
+}
+
+{
+  // Watch batches: what needs `git status`, and which open folders need listing again.
+  const root = "/r", ignored = new Set(["node_modules", "app/.next", "dist"]), open = new Set(["src", "node_modules"]);
+  const of = (paths, opts = { ignored, open }) => { const r = watchImpact(paths, root, opts); return [r.git, [...r.folders].sort()]; };
+  assert.deepEqual(of(["/r/node_modules/.cache/x/y.json", "/r/app/.next/cache/a"]), [false, []], "builds writing in ignored folders");
+  assert.deepEqual(of(["/r/node_modules/left-pad"]), [false, ["node_modules"]], "an open ignored folder is listed again, without Git");
+  assert.deepEqual(of(["/r/.git/objects/ab/cdef", "/r/.git/logs/HEAD", "/r/.git/index.lock"]), [false, []], "Git's own churn");
+  assert.deepEqual(of(["/r/.git/index"]), [true, []], "a stage");
+  assert.deepEqual(of(["/r/.git/refs/heads/main"]), [true, []], "a commit");
+  assert.deepEqual(of(["/r/src/a.ts"]), [true, ["src"]], "an edit");
+  assert.deepEqual(of(["/r/lib/deep/b.ts"]), [true, []], "an edit in a closed folder still changes git status");
+  assert.deepEqual(of(["/r/new.txt"]), [true, [""]], "a new file at the top");
+  assert.deepEqual(of(["/r"]), [true, ["", "node_modules", "src"]], "the root: everything");
+  // The panel's folder below the repository's root: ignored paths are repo paths.
+  assert.deepEqual(watchImpact(["/r/web/.next/x"], "/r/web", { ignored, prefix: "web", open }).git, true);
+  assert.deepEqual(watchImpact(["/r/app/.next/x"], "/r/app", { ignored, prefix: "app", open }).git, false);
+  // Before the first scan nothing is known to be ignored.
+  assert.deepEqual(of(["/r/node_modules/x"], { open }), [true, ["node_modules"]]);
 }
 
 console.log("git.test.mjs: ok");

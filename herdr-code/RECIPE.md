@@ -63,7 +63,8 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   swap them. Files follows the focused pane's folder and marks git changes; its modes:
   - Files: the explorer. Enter or F2 renames, Space previews, ⌘↓ opens, ⌘⌫ deletes, dragging moves (Undo
     in the toast).
-  - Changes: commit box (⌘↩), Conflicts / Staged / Unstaged, stashes, the graph (current branch or all),
+  - Changes: commit box (⌘↩), Conflicts / Staged / Unstaged, stashes, the graph (current branch or all;
+    a click expands one commit into its changed files, each opening that file's diff in the commit),
     merge/rebase continue and abort. "Commit N files" stages everything first when nothing is staged.
   - Search: ripgrep, with include/exclude globs.
   - PRs: `gh pr list`, refreshed every two minutes; the current branch's PR first.
@@ -152,9 +153,22 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   `mod.json` (`"place": "none"`) before `main.js`.
 - Herdr's own toast frame can't move: `my-toast` closes it and reopens the notification as a frameless
   window, measuring the screen first. Menus and Settings reopen themselves frameless the same way.
-- A render that runs past about 50 ms is stopped ("interrupted"; the last good frame stays): long lists
-  draw 100 rows a page with a "show more" row, and work over a whole diff or file happens when it loads,
-  not in `render`. Virtual lists take at most 10,000 per-row sizes; past that pass one size.
+- A render that runs past about 50 ms is stopped ("interrupted"; the last good frame stays), and every
+  element in the window is laid out and painted again on each frame, which runs ~30 times a second
+  while any agent works or a terminal prints. So the file tree and file History are virtual lists (the
+  tree's rows hold no handlers: a wrapper finds the row from the pointer's y and the fixed row height, and
+  the rename field is drawn over its row); diffs past 120 rows are virtual (their hunk buttons move to
+  the status bar); Changes, Search and the graph draw 100 rows (graph: 50) a page with a "show more"
+  row, straight graph lanes as plain boxes. Work over a whole diff or file happens when it loads, not in
+  `render`. Virtual lists take at most 10,000 per-row sizes; past that pass one size.
+- Working spinners are retained nested views (`spinner.js`, a pool made in `init`), so their animation
+  redraws the icon rather than the whole sidebar or tab bar.
+- What runs in the background is kept to what can have changed: `git status` only for watch batches that
+  can change it (`watchImpact()`: not ignored folders, not `.git` objects or logs), at least 1.5 s apart;
+  folders are read with `fs.readdir`; the sidebar's `.git` watch reacts to refs only; Servers' `lsof`/`ps`
+  every 10 s while the window is in front; viewer tabs not on screen do nothing, and the shown one polls
+  the file, index and HEAD with one `stat`. Typing only marks the buffer dirty; copies of the buffer,
+  conflicts, the draft and blame (files up to 4,000 lines) wait for a pause.
 - Virtual-list rows can't hold handlers, long synchronous JS gets stopped (yield with `cx.sleep(1)`),
   and saving a mod file reloads it without `close()`: the viewer restarts its timers from `render`. A
   reload can strand other mods' timers (the sidebar stops loading logos and git state): restart Herdr.

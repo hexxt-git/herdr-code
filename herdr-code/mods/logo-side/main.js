@@ -8,7 +8,7 @@ import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList, repaintNewMarks, sharedMark } from "./spaces.js";
 import { ServerList } from "./servers.js";
-import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
+import { Spinners, spinnersFor } from "./spinner.js";import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 export default class SheetSide extends View {
   init(_props, cx) {
@@ -24,8 +24,7 @@ export default class SheetSide extends View {
           const command = await nextCommand();
           if (command === "sky-tour") this.sky.startTour(cx);
           else if (command === "sky-stop") this.sky.stop(cx);
-          else if (command?.startsWith("sky-go-")) this.sky.goto(Number(command.slice(7)), cx);
-        }
+          else if (command?.startsWith("sky-go-")) this.sky.goto(Number(command.slice(7)), cx);        }
       });
     }
     if (this.part === "spaces") {
@@ -35,6 +34,7 @@ export default class SheetSide extends View {
       this.agents = new AgentList(cx, persist);
       this.servers = new ServerList(cx);
     }
+    if (this.part === "spaces" || this.part === "agents") this.spinners = new Spinners(cx);
   }
 
   button(t, id, glyph, label, action, color = t.dim) {
@@ -176,6 +176,7 @@ export default class SheetSide extends View {
   render(cx) {
     const t = theme();
     if (this.menu) return this.menu.render(t);
+    spinnersFor(this.spinners ?? null);
     if (!checking()) repaintNewMarks(cx);
     const root = layout();
     const node = findNode(root, SIDEBAR.id);
