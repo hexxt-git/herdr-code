@@ -2,7 +2,9 @@
 // Menu entries that must not offer what would fail or do nothing, and the PRs mode's check summary.
 import assert from "node:assert/strict";
 import { items, off } from "./menu.js";
-import { checks } from "./prs.js";
+import { checks as summary } from "./prmodel.js";
+
+const checks = pr => summary({ statusCheckRollup: pr.statusCheckRollup.map((c, i) => ({ name: `c${i}`, ...c })) }).state;
 
 const entry = (list, id) => list.find(x => Array.isArray(x) && x[0] === id);
 const enabled = e => Boolean(e) && !off(e);
@@ -55,7 +57,8 @@ const enabled = e => Boolean(e) && !off(e);
   assert.equal(checks({ statusCheckRollup: [{ status: "COMPLETED", conclusion: "CANCELLED" }] }), "fail");
   assert.equal(checks({ statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }, { state: "PENDING" }] }), "run");
   // Skipped and neutral runs don't hold a PR back.
-  assert.equal(checks({ statusCheckRollup: [{ status: "COMPLETED", conclusion: "SKIPPED" }, { status: "COMPLETED", conclusion: "NEUTRAL" }] }), "pass");
+  assert.equal(checks({ statusCheckRollup: [{ status: "COMPLETED", conclusion: "SUCCESS" }, { status: "COMPLETED", conclusion: "SKIPPED" }, { status: "COMPLETED", conclusion: "NEUTRAL" }] }), "pass");
+  assert.equal(checks({ statusCheckRollup: [{ status: "COMPLETED", conclusion: "SKIPPED" }] }), "skip");
 }
 
 console.log("menu.test.mjs: ok");
