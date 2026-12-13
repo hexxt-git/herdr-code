@@ -1,6 +1,6 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, keys, layout, machines, nextCommand, openOverlay, props, run, settings, spaces, theme, updates, window } from "herdr";
+import { agents, checking, keys, layout, machines, nextCommand, openOverlay, props, run, settings, spaces, theme, updates, window, shared } from "herdr";
 import { Entrance, fadeIn, below, above } from "./motion.js";
 import { SkyPainter } from "./skyview.js";
 import { SkyLayer } from "./sky-layer.js";
@@ -167,7 +167,7 @@ export default class SheetSide extends View {
         .child("Agents show up here once they report their status.")))
       .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(narrow ? 0 : 8).when(narrow, el => el.pt(8).gap(2))
         .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow, sharedMark)))
-      .when(Boolean(this.servers?.list.length), el => el.child(this.servers.rows(t, narrow)))
+      .when(Boolean(this.servers?.any()), el => el.child(this.servers.rows(t, narrow)))
       .when(narrow, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
         .child(div().id("sheet-agents-expand").text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Expand sidebar")
           .accessibility_label("Expand sidebar").on_click(toggleSidebar).child(svg("mods/logo-side/chevrons-right.svg").size(14)))));
@@ -178,11 +178,15 @@ export default class SheetSide extends View {
     if (this.menu) return this.menu.render(t);
     spinnersFor(this.spinners ?? null);
     if (!checking()) repaintNewMarks(cx);
-    const root = layout();
-    const node = findNode(root, SIDEBAR.id);
+    // The tab row publishes the sidebar's size (logo-tabs); reading layout() would redraw the sidebar on
+    // every frame of a drag or fold anywhere in the window.
+    const geometry = shared("layout.facts");
+    const root = geometry ? null : layout();
+    const node = geometry ? { size: { px: geometry.sidebar.px ?? undefined }, hidden: geometry.sidebar.hidden } : findNode(root, SIDEBAR.id);
     const width = node?.size?.px ?? DEFAULT_SIDEBAR_WIDTH;
     const narrow = !expanded(width);
-    if (this.part === "top") rememberWidth(root, node);
+    if (this.part === "top" && root) rememberWidth(root, node);
+    const topPx = geometry ? geometry.top : findNode(root, "sidebar-top")?.size?.px;
     const mac = window()?.platform === "macos";
     // Over the sky the theme's greys are too faint: everything drawn on it uses lighter ones.
     const onSky = settings().dark ? { ...t, dim: "#ffffffa0", muted: "#ffffffcc", tile: "#171717", tileBorder: "#2a2a2a" } : t;
@@ -194,7 +198,7 @@ export default class SheetSide extends View {
       case "top": return this.withSky(cx, width, 0, fold(this.top(onSky, narrow, mac, width)));
       case "foot": return fold(this.footer(t, narrow));
       case "agents": return this.agents ? fold(this.agentList(t, narrow)) : div().size_full();
-      default: return this.withSky(cx, width, findNode(root, "sidebar-top")?.size?.px ?? 46,
+      default: return this.withSky(cx, width, topPx ?? 46,
         this.spaces ? fold(this.spaceList(onSky, narrow, mac, width)) : div().size_full());
     }
   }

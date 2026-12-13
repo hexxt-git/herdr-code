@@ -19,14 +19,15 @@ import { HexKind } from "./hex.js";
 import { DiffKind } from "./diff.js";
 import { OfficeKind } from "./office.js";
 import { GitDiffKind, CommitKind } from "./gitkinds.js";
+import { PrKind } from "./prkind.js";
 
 const KINDS = {
   text: TextKind, markdown: MarkdownKind, image: ImageKind, pdf: PdfKind, csv: CsvKind, audio: AudioKind, video: VideoKind,
   tree: TreeKind, sqlite: SqliteKind, archive: ArchiveKind, font: FontKind, hex: HexKind, diff: DiffKind, office: OfficeKind,
-  gitdiff: GitDiffKind, commit: CommitKind,
+  gitdiff: GitDiffKind, commit: CommitKind, pr: PrKind,
 };
-// Props { view: "diff" | "commit" } show a Git view of the file rather than the file.
-const firstKind = p => p.view === "diff" ? "gitdiff" : p.view === "commit" ? "commit" : kindOf(p.path);
+// Props { view: "diff" | "commit" | "pr" } show a Git or GitHub view rather than the file.
+const firstKind = p => p.view === "diff" ? "gitdiff" : p.view === "commit" ? "commit" : p.view === "pr" ? "pr" : kindOf(p.path);
 // New each time this source loads. A reload keeps the view but stops its tasks and timers,
 // so a copy that sees a different build restarts what it was doing.
 const BUILD = Symbol("build");
@@ -239,7 +240,7 @@ export default class Viewer extends View {
     this.takeRequests(cx);
     if (!this.path) return v_flex().size_full().bg(t.background).child(message(t, "No file", "Open a file from the Files panel."));
     const { left, right } = this.impl.status(t, cx);
-    const local = !this.on && this.props.view !== "commit";
+    const local = !this.on && this.props.view !== "commit" && this.props.view !== "pr";
     return v_flex().id("viewer").track_focus(this.focus).size_full().min_h(0).overflow_hidden()
       .bg(t.background).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => this.impl.key?.(e, cx))

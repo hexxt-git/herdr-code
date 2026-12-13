@@ -96,7 +96,7 @@ function claim(what) {
   return true;
 }
 
-// files-grip.open:{"path","root","line","col","diff"} from bin/open, the `open` that Herdr terminals use.
+// files-grip.open:{"path","root","line","col","diff","terminal"} from bin/open, the `open` that Herdr terminals use.
 // Chained, because openFile drops a waiting request when a newer one arrives.
 let opening = Promise.resolve();
 function openRequest(json) {
@@ -108,7 +108,8 @@ function openRequest(json) {
   const diff = typeof req.diff === "string"
     ? { view: "diff", props: { staged: false, untracked: false, rel: req.diff }, paneName: `${req.diff.split("/").join("  ›  ")}  ·  Unstaged` }
     : {};
-  opening = opening.then(() => openFile({ path: req.path, root: req.root ?? null, keep: true, goto, ...diff }));
+  const terminal = typeof req.terminal === "string" ? req.terminal : null;
+  opening = opening.then(() => openFile({ path: req.path, root: req.root ?? null, keep: true, goto, terminal, ...diff }));
 }
 
 class Panel {
@@ -501,7 +502,7 @@ class Panel {
       case "history": return this.open(abs, { keep: true, props: { mode: "history" } }, cx);
       case "blame": return this.open(abs, { keep: true, props: { mode: "blame" } }, cx);
       case "ignore": return this.ignore(rp, dir, cx);
-      default: return this.changes.act(action, target, cx);
+      default: return action.startsWith("pr-") ? this.prs.act(action, target, cx) : this.changes.act(action, target, cx);
     }
   }
 

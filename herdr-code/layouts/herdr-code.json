@@ -240,7 +240,7 @@
                 }
               },
               "size": {
-                "weight": 1.0921531915664673
+                "weight": 1.0882879495620728
               },
               "min": 90
             },
@@ -254,7 +254,7 @@
                 }
               },
               "size": {
-                "weight": 0.9078468084335327
+                "weight": 0.9117120504379272
               },
               "min": 90
             }
@@ -327,8 +327,7 @@
                         "content": {
                           "mod": "logo-pane"
                         },
-                        "height": 32,
-                        "program_background": false
+                        "height": 32
                       },
                       "background": "background",
                       "border": {
@@ -367,69 +366,90 @@
                   ]
                 },
                 {
-                  "id": "panel",
+                  "id": "panel-side",
                   "type": "column",
                   "children": [
                     {
-                      "id": "p-files",
+                      "id": "panel-tabs",
                       "type": "block",
                       "content": {
-                        "mod": "files-grip",
+                        "mod": "logo-tabs",
                         "props": {
-                          "bare": true
+                          "strip": true
                         }
                       },
                       "size": {
-                        "weight": 2.017057418823242
-                      },
-                      "min": 120,
-                      "background": "background",
-                      "radius": 11
+                        "px": 34
+                      }
                     },
                     {
-                      "id": "p-ccswap",
-                      "type": "block",
-                      "content": {
-                        "mod": "ccswap-watch",
-                        "props": {
-                          "bare": true
+                      "id": "panel",
+                      "type": "column",
+                      "children": [
+                        {
+                          "id": "p-files",
+                          "type": "block",
+                          "content": {
+                            "mod": "files-grip",
+                            "props": {
+                              "bare": true
+                            }
+                          },
+                          "size": {
+                            "weight": 2.9723775386810303
+                          },
+                          "min": 120,
+                          "background": "background",
+                          "radius": 11
+                        },
+                        {
+                          "id": "p-ccswap",
+                          "type": "block",
+                          "content": {
+                            "mod": "ccswap-watch",
+                            "props": {
+                              "bare": true
+                            }
+                          },
+                          "size": {
+                            "weight": 1
+                          },
+                          "min": 120,
+                          "background": "background",
+                          "radius": 11
+                        },
+                        {
+                          "id": "p-meals",
+                          "type": "block",
+                          "content": {
+                            "mod": "meals",
+                            "props": {
+                              "bare": true
+                            }
+                          },
+                          "size": {
+                            "weight": 1
+                          },
+                          "min": 120,
+                          "background": "background",
+                          "radius": 11
                         }
-                      },
-                      "size": {
-                        "weight": 0.6880383491516113
-                      },
-                      "min": 120,
-                      "background": "background",
-                      "radius": 11
-                    },
-                    {
-                      "id": "p-meals",
-                      "type": "block",
-                      "content": {
-                        "mod": "meals",
-                        "props": {
-                          "bare": true
-                        }
-                      },
-                      "size": {
-                        "weight": 0.4809409976005554
-                      },
-                      "min": 120,
-                      "background": "background",
-                      "radius": 11
+                      ],
+                      "padding": 0,
+                      "gap": 8,
+                      "divider": {
+                        "width": 2,
+                        "color": "#00000000"
+                      }
                     }
                   ],
                   "size": {
-                    "px": 413
+                    "px": 391
                   },
                   "min": 280,
                   "max": 900,
                   "padding": 0,
-                  "gap": 8,
-                  "divider": {
-                    "width": 2,
-                    "color": "#00000000"
-                  }
+                  "gap": 8
                 }
               ],
               "background": "chrome",

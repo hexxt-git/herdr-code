@@ -15,13 +15,16 @@
 //      containers it started (matched by compose folder or image), with their ports.
 //   6. The server's folder gives the project: its name and logo.
 // Only this computer's terminals are looked at.
+//
+// The Containers tab lists every running container (`docker ps`, colima or Docker Desktop),
+// grouped by compose project, with testcontainers runs folded into one group.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { exec, hc, run, terminals, panes, window, checking } from "herdr";
 import { Logos } from "./logos.js";
 import { spaceMark } from "./spaces.js";
-import { nameOf, isAgent, serverPorts, dockerContainers, containerName } from "./detect.js";
+import { nameOf, isAgent, serverPorts, allContainers, containerName } from "./detect.js";
 import { openPath } from "./sys.js";
 
 // Each look runs lsof and ps over every process on the machine (~150 ms of CPU), so it runs every 10 s
@@ -44,9 +47,11 @@ function lsofFields(text) {
 export class ServerList {
   constructor(cx) {
     this.list = [];      // [{ key, terminal, pid, tool, ports, cwd }]
+    this.containers = []; // allContainers() of `docker ps`
     this.rootPid = {};   // terminal address -> its process id
     this.logos = new Logos();
     this.busy = false;
+    this.view = localStorage.getItem("servers.view") === "containers" ? "containers" : "servers";
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(EVERY, (cx) => { if (window()?.visible && window()?.active !== false) this.refresh(cx); });
@@ -65,12 +70,52 @@ export class ServerList {
     if (this.busy) return;
     this.busy = true;
     cx.spawn(async (cx) => {
-      try {
-        const next = await this.scan();
-        if (JSON.stringify(next) !== JSON.stringify(this.list)) { this.list = next; cx.notify(); }
-      } catch {}
+      const [next, boxes] = await Promise.all([this.scan().catch(() => this.list), this.scanContainers()]);
+      if (JSON.stringify([next, boxes]) !== JSON.stringify([this.list, this.containers])) {
+        this.list = next;
+        this.containers = boxes;
+        cx.notify();
+      }
       this.busy = false;
     });
+  }
+
+  // No docker, or its VM stopped (colima stop): no containers, quietly.
+  async scanContainers() {
+    try {
+      const r = await exec("docker", ["ps", "--format", "{{json .}}"], { timeout: 5000 });
+      if (r.code !== 0) return [];
+      return allContainers(r.stdout).sort((a, b) =>
+        (a.project ?? "~").localeCompare(b.project ?? "~") || containerName(a).localeCompare(containerName(b)));
+    } catch {
+      return [];
+    }
+  }
+
+  any() {
+    return this.list.length > 0 || this.containers.length > 0;
+  }
+
+  // Containers publishing a port that no terminal's server row already shows.
+  dockerServers() {
+    const listed = new Set(this.list.filter((s) => s.docker).map((s) => s.key.split(":docker:")[1]));
+    return this.containers.filter((c) => c.ports.length && !listed.has(c.id));
+  }
+
+  serverCount() {
+    return this.list.length + this.dockerServers().length;
+  }
+
+  shown() {
+    if (!this.containers.length) return "servers";
+    if (!this.serverCount()) return "containers";
+    return this.view;
+  }
+
+  show(view, cx) {
+    this.view = view;
+    localStorage.setItem("servers.view", view);
+    cx.notify();
   }
 
   async scan() {
@@ -137,7 +182,7 @@ export class ServerList {
     if (dockers.length) {
       try {
         const r = await exec("docker", ["ps", "--format", "{{json .}}"], { timeout: 5000 });
-        const containers = r.code === 0 ? dockerContainers(r.stdout) : [];
+        const containers = r.code === 0 ? allContainers(r.stdout).filter((c) => c.ports.length) : [];
         const taken = new Set();
         for (const d of dockers) {
           const dir = cwd.get(d.pid)?.[0] ?? null;
@@ -182,23 +227,99 @@ export class ServerList {
 
   // One server's line: its app folder (in a group), tool and ports, and the open-in-browser arrow.
   serverRow(t, s, inGroup) {
-    const url = `http://localhost:${s.ports[0]}`;
     const ports = `:${s.ports.join(", :")}`;
     return h_flex().id(`server-${s.key}`).h(22).flex_none().gap(5).items_center().text_size(11.5).text_color(t.dim)
       .when(inGroup, (el) => el.child(div().flex_none().text_color(t.muted).child(base(s.cwd) || s.tool)))
       .child(div().flex_none().child(s.docker ? `${s.tool} · docker` : s.tool))
       .child(div().flex_1().min_w(0).truncate().child(ports))
-      .child(div().id(`server-open-${s.key}`).flex_none().size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
-        .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(`Open ${url}`).accessibility_label(`Open ${url}`)
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click((_e, cx) => { cx.stop_propagation(); openPath(url); })
-        .child(svg("mods/logo-side/arrow-up-right.svg").size(13)));
+      .child(this.openButton(t, `server-open-${s.key}`, s.ports[0]));
+  }
+
+  openButton(t, id, port) {
+    const url = `http://localhost:${port}`;
+    return div().id(id).flex_none().size(22).flex().items_center().justify_center().rounded(5).text_color(t.dim)
+      .hover((st) => st.bg(t.raised).text_color(t.foreground)).tooltip(`Open ${url}`).accessibility_label(`Open ${url}`)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click((_e, cx) => { cx.stop_propagation(); openPath(url); })
+      .child(svg("mods/logo-side/arrow-up-right.svg").size(13));
+  }
+
+  // Compose projects together, a testcontainers run together, anything else on its own.
+  containerGroups(list) {
+    const by = new Map();
+    for (const c of list) {
+      const key = c.project ? `p:${c.project}` : c.session ? "testcontainers" : `c:${c.id}`;
+      (by.get(key) ?? by.set(key, []).get(key)).push(c);
+    }
+    return [...by.values()];
+  }
+
+  containerTitle(group) {
+    const [lead] = group;
+    if (lead.project) return lead.project;
+    if (lead.session) return "testcontainers";
+    return lead.name;
+  }
+
+  containerRow(t, c) {
+    const image = base(c.image.replace(/@.*$/, ""));
+    return h_flex().id(`container-${c.id}`).h(22).flex_none().gap(5).items_center().text_size(11.5).text_color(t.dim)
+      .tooltip(`${c.name} · ${c.image}${c.health ? ` · ${c.health}` : ""}`)
+      .child(div().flex_none().text_color(c.health === "unhealthy" ? t.blocked : t.muted).child(containerName(c)))
+      .child(div().flex_1().min_w(0).truncate().child(c.ports.length ? `${image}  :${c.ports.join(", :")}` : image))
+      .when(c.ports.length > 0, (el) => el.child(this.openButton(t, `container-open-${c.id}`, c.ports[0])));
+  }
+
+  containerItems(t, narrow, list) {
+    return this.containerGroups(list).map((group) => {
+      const [lead] = group;
+      const title = this.containerTitle(group);
+      const mark = spaceMark(this.logos.of({ machine: null }, lead.folder), title, t, t.ansi4, narrow ? 20 : 16);
+      if (narrow) return h_flex().flex_none().justify_center().child(h_flex().id(`container-group-${lead.id}`).relative().w(32).h(30)
+        .justify_center().items_center().rounded(7)
+        .tooltip(group.map((c) => `${containerName(c)} · ${c.image}${c.ports.length ? ` · :${c.ports.join(", :")}` : ""}`).join("\n"))
+        .child(mark)
+        .when(group.length > 1, (el) => el.child(h_flex().absolute().right(1).bottom(1).min_w(14).h(14).px(3).rounded(7)
+          .border_2().border_color(t.chrome).bg(t.raised).items_center().justify_center()
+          .text_size(9).font_semibold().text_color(t.foreground).child(String(group.length)))));
+      return h_flex().id(`container-group-${lead.id}`).flex_none().px(8).gap(9).items_start().rounded(7).text_color(t.muted)
+        .child(div().pt(11).flex_none().child(mark))
+        .child(v_flex().flex_1().min_w(0).py(5)
+          .child(div().h(18).truncate().text_size(13).child(title))
+          .children(group.map((c) => this.containerRow(t, c))));
+    });
+  }
+
+  tab(t, view, label, count, on) {
+    return h_flex().id(`servers-tab-${view}`).h(22).px(6).gap(6).items_center().rounded(6)
+      .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(t.hover))
+      .when(!on, (el) => el.cursor_pointer().hover((st) => st.text_color(t.muted)).on_click((_e, cx) => this.show(view, cx)))
+      .child(label).child(div().opacity(0.8).child(String(count)));
+  }
+
+  header(t, view) {
+    const servers = this.serverCount();
+    const both = servers > 0 && this.containers.length > 0;
+    const row = h_flex().h(28).flex_none().px(10).gap(2).items_center().text_size(11.5).font_medium().text_color(t.dim);
+    if (!both) return row.px(16).gap(6).child(view === "servers" ? "Servers" : "Containers")
+      .child(div().opacity(0.8).child(String(view === "servers" ? servers : this.containers.length)));
+    return row.child(this.tab(t, "servers", "Servers", servers, view === "servers"))
+      .child(this.tab(t, "containers", "Containers", this.containers.length, view === "containers"));
   }
 
   rows(t, narrow) {
-    if (!this.list.length) return null;
+    if (!this.any()) return null;
+    const view = this.shown();
+    const items = view === "containers" ? this.containerItems(t, narrow, this.containers)
+      : [...this.serverItems(t, narrow), ...this.containerItems(t, narrow, this.dockerServers())];
+    return v_flex().flex_none().max_h(narrow ? 200 : 240).border_t(1).border_color(t.border).pt(4)
+      .when(!narrow, (el) => el.child(this.header(t, view)))
+      .child(v_flex().id("sheet-servers").flex_1().min_h(0).px(narrow ? 0 : 8).pb(6).gap(2).overflow_y_scrollbar().mode("hover").children(items));
+  }
+
+  serverItems(t, narrow) {
     const focusedTerminal = panes().find((p) => p.focused)?.terminal;
-    const items = this.groups().map((group) => {
+    return this.groups().map((group) => {
       const [lead] = group;
       const mark = spaceMark(this.logos.of({ machine: null }, lead.cwd), this.name(lead), t, t.ansi2, narrow ? 20 : 16);
       const on = lead.terminal === focusedTerminal;
@@ -217,9 +338,5 @@ export class ServerList {
           .child(div().h(18).truncate().text_size(13).child(group.length > 1 ? this.project(lead) : this.name(lead)))
           .children(group.map((s) => this.serverRow(t, s, group.length > 1))));
     });
-    return v_flex().flex_none().max_h(narrow ? 200 : 240).border_t(1).border_color(t.border).pt(4)
-      .when(!narrow, (el) => el.child(h_flex().h(28).flex_none().px(16).gap(6).items_center().text_size(11.5).font_medium().text_color(t.dim)
-        .child("Servers").child(div().opacity(0.8).child(String(this.list.length)))))
-      .child(v_flex().id("sheet-servers").flex_1().min_h(0).px(narrow ? 0 : 8).pb(6).gap(2).overflow_y_scrollbar().mode("hover").children(items));
   }
 }

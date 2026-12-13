@@ -2,8 +2,7 @@ import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, checking, run, nextCommand, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
 import { SkyLayer } from "./sky-layer.js";
-import { Spinners, spinnersFor, spinner } from "./spinner.js";
-import { Entrance, popIn, below } from "./motion.js";
+import { Spinners, spinnersFor, spinner } from "./spinner.js";import { Entrance, popIn, below } from "./motion.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -42,10 +41,21 @@ function mix(background, foreground, weight) {
 
 // Source Control is a mode of the Files panel.
 const PANELS = ["files", "ccswap", "meals"];
+const PANEL_NAMES = { files: "File system", ccswap: "Accounts", meals: "Nutrition" };
+const PANEL_ICONS = { files: "mods/files/file.svg", ccswap: "mods/ccswap-watch/accounts.svg", meals: "mods/meals/meals.svg" };
 // A folded panel (shared "panels.collapsed", set by the panel's title) keeps only its title line: the
 // panels' grip.js COLLAPSED_HEIGHT. PANEL_MIN is the layout's min height for an open panel.
 const COLLAPSED_HEIGHT = 34, PANEL_MIN = 120;
+const FOLD_MS = 220, FRAME_MS = 8;
 const collapsedPanels = () => shared("panels.collapsed") ?? [];
+const shownPanels = () => shared("panels.shown") ?? [];
+const enabledPanels = () => [...(shared("workspace.panels") ?? ["files"]).filter(id => PANELS.includes(id)), "ccswap", "meals"];
+// Folds a side panel to its title line, or opens it again. The last open one stays open.
+function foldPanel(id) {
+  const folded = collapsedPanels();
+  if (folded.includes(id)) setShared("panels.collapsed", folded.filter(x => x !== id));
+  else if (shownPanels().some(x => x !== id && !folded.includes(x))) setShared("panels.collapsed", [...folded, id]);
+}
 
 // Herdr's own rename prompt doesn't match the rest: ask in my-prompt, which runs tab.rename with the name.
 function renameTab(tab) {
@@ -64,6 +74,13 @@ function readOpen() {
 
 export default class Tabs extends View {
   init(_props, cx) {
+    // The panel strip keeps the layout (keep()); commands belong to the tab row's copy.
+    if (props()?.strip) {
+      this.open = readOpen();
+      this.swapSeen = shared("panel.swap")?.n ?? 0;
+      this.sent = {};
+      return;
+    }
     this.skyLayer = new SkyLayer();
     if (!props()?.hidden) this.spinners = new Spinners(cx);
     this.open = readOpen();
@@ -100,7 +117,12 @@ export default class Tabs extends View {
           continue;
         }
         // From the palette: show or hide a side panel.
-        if (c.startsWith("panel-") && PANELS.includes(c.slice(6))) { this.toggle(c.slice(6)); cx.notify(); continue; }
+        if (c.startsWith("panel-") && PANELS.includes(c.slice(6))) {
+          if (findNode(layout(), "panel-tabs")) foldPanel(c.slice(6));
+          else this.toggle(c.slice(6));
+          cx.notify();
+          continue;
+        }
         if (c === "rename-space") {
           const space = spaces().find(s => s.active);
           if (space) openOverlay({ mod: "my-prompt", kind: "dialog", frame: "none", width: 380, height: 150,
@@ -176,6 +198,7 @@ export default class Tabs extends View {
   // (opened panels first), then each panel is shown or hidden to match. A command is not repeated while it is
   // still landing, and a mismatch that is left is looked at again shortly, so a quick toggle never sticks.
   applyPanels(root, visible, cx) {
+    if (this.folding) return;
     const now = Date.now();
     const landing = (key, value) => {
       const last = this.sent[key];
@@ -220,8 +243,8 @@ export default class Tabs extends View {
         run(shown ? "layout.show" : "layout.hide", { id });
       };
       for (const id of PANELS) set(`p-${id}`, visible.includes(id));
-      set("panel", visible.length > 0);
-      if (!again) again = this.applyCollapsed(root, landing, send);
+      set(findNode(root, "panel-side") ? "panel-side" : "panel", visible.length > 0);
+      if (!again) again = this.applyCollapsed(root, landing, send, cx);
     }
     if (again) cx.timer.after(250, (cx) => cx.notify());
   }
@@ -229,7 +252,7 @@ export default class Tabs extends View {
   // Folds each panel block in shared "panels.collapsed" to its title line. Its weight goes to the open panels
   // above it (below, if none are above), split by their weights; reopening takes exactly that back. The record,
   // localStorage "panels.folds", is { id: { weight, gifts: { recipient: amount } } }.
-  applyCollapsed(root, landing, send) {
+  applyCollapsed(root, landing, send, cx) {
     const folded = collapsedPanels();
     const tree = JSON.parse(JSON.stringify(root));
     const column = findNode(tree, "panel")?.children ?? [];
@@ -283,8 +306,52 @@ export default class Tabs extends View {
     if (landing("collapse", key)) return true;
     send("collapse", key);
     if (!checking()) localStorage.setItem("panels.folds", JSON.stringify(folds));
-    run("layout.set", { layout: tree });
+    this.slide(root, tree, cx);
     return true;
+  }
+
+  // Moves the side panels from their heights now to `tree`'s over FOLD_MS. The layout has no animation of
+  // its own, so each frame sets the column's heights in px (the bottom panel takes what rounding leaves);
+  // the last sets `tree` itself. Times come from the clock: a late frame jumps ahead, never slows it.
+  slide(root, tree, cx) {
+    const heights = shared("panels.heights") ?? {};
+    const shown = (findNode(tree, "panel")?.children ?? []).filter(c => !c.hidden);
+    const from = Object.fromEntries(shown.map(c => [c.id, heights[c.id.slice(2)]]));
+    const total = shown.reduce((sum, c) => sum + from[c.id], 0);
+    const fixed = shown.filter(c => c.size?.px !== undefined).reduce((sum, c) => sum + c.size.px, 0);
+    const weights = shown.filter(c => c.size?.px === undefined).reduce((sum, c) => sum + (c.size?.weight ?? 1), 0);
+    const to = Object.fromEntries(shown.map(c => [c.id, c.size?.px ?? (total - fixed) * (c.size?.weight ?? 1) / weights]));
+    if (checking() || shown.length < 2 || !Number.isFinite(total) || !(weights > 0)) {
+      run("layout.set", { layout: tree });
+      return;
+    }
+    const start = Date.now(), last = shown[shown.length - 1];
+    const moving = shown.filter(c => c !== last && Math.abs(to[c.id] - from[c.id]) >= 1);
+    this.folding = true;
+    const loose = JSON.parse(JSON.stringify(tree));
+    for (const c of findNode(loose, "panel").children) {
+      if (c.hidden) continue;
+      c.min = COLLAPSED_HEIGHT;
+      c.size = c.id === last.id ? { weight: 1 } : { px: from[c.id] };
+    }
+    run("layout.set", { layout: loose });
+    // Owned by no view: it must run to its end, which clears `folding`, even if this copy reloads meanwhile.
+    cx.spawn(async (cx) => {
+      try {
+        for (;;) {
+          await cx.sleep(FRAME_MS);
+          const p = Math.min(1, (Date.now() - start) / FOLD_MS);
+          if (p >= 1) break;
+          const e = 1 - (1 - p) ** 3;
+          for (const c of moving) run("layout.resize", { id: c.id, px: Math.round((from[c.id] + (to[c.id] - from[c.id]) * e) * 2) / 2 });
+        }
+        run("layout.set", { layout: tree });
+        await cx.sleep(60);
+      } finally {
+        this.folding = false;
+        cx.notify();
+      }
+    }, { owner: null });
   }
 
   syncSidebar(sidebar) {
@@ -326,6 +393,24 @@ export default class Tabs extends View {
     s.steps++;
     s.last = now;
     run(e.delta.y > 0 ? "tab.prev" : "tab.next");
+  }
+
+  // The tabs over the side panels (layout block "panel-tabs"), in the stack's order: a click folds that
+  // panel to its title line or opens it again. The last open panel can't be folded.
+  renderStrip(t) {
+    const folded = collapsedPanels();
+    const ids = shownPanels();
+    return h_flex().id("panel-strip").relative().size_full().gap(8)
+      .children(ids.map(id => {
+      const open = !folded.includes(id), name = PANEL_NAMES[id] ?? id;
+      return h_flex().id(`strip-${id}`).flex_1().min_w(0).h_full().px(8).gap(6).items_center().justify_center().rounded(7)
+        .bg(t.background).text_size(12.5).text_color(open ? t.foreground : t.dim)
+        .hover(s => s.bg(t.hover).text_color(t.foreground))
+        .accessibility_label(open ? `Collapse ${name}` : `Expand ${name}`)
+        .on_click((_e, cx) => { foldPanel(id); cx.notify(); })
+        .when(Boolean(PANEL_ICONS[id]), el => el.child(svg(PANEL_ICONS[id]).size(14).flex_none()))
+        .child(div().min_w(0).truncate().child(name));
+    }));
   }
 
   renderMenu(t) {
@@ -399,9 +484,46 @@ export default class Tabs extends View {
     } });
   }
 
+  // The layout's upkeep, done by one copy: the strip when the layout has one (its renders are cheap, and
+  // layout() redraws whoever reads it on every frame of a fold or a divider drag), else the tab row.
+  // Publishes what the tab row and the sidebar need as shared "layout.facts", and returns it.
+  keep(root, cx) {
+    const sidebar = findNode(root, SIDEBAR.id);
+    const facts = {
+      layout: shared("layout") ?? null,
+      strip: Boolean(findNode(root, "panel-tabs")),
+      sidebar: { px: sidebar?.size?.px ?? null, hidden: Boolean(sidebar?.hidden) },
+      top: findNode(root, "sidebar-top")?.size?.px ?? null,
+      lights: root?.traffic_lights ?? null,
+    };
+    if (!checking() && JSON.stringify(shared("layout.facts")) !== JSON.stringify(facts)) setShared("layout.facts", facts);
+    rememberWidth(root, sidebar);
+    this.syncSidebar(sidebar);
+    // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
+    const leftMargin = findNode(root, "sheet-left-margin");
+    if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
+      run(sidebar?.hidden ? "layout.show" : "layout.hide", { id: "sheet-left-margin" });
+    const enabled = enabledPanels();
+    this.takeSwap();
+    // With the strip, panels are never closed, only folded: every enabled one is in the stack.
+    if (facts.strip && enabled.some(id => !this.open.includes(id))) {
+      this.open = [...this.open, ...enabled.filter(id => !this.open.includes(id))];
+      this.saveOpen();
+    }
+    const visible = this.open.filter((id) => enabled.includes(id));
+    // The panels read which of them are shown from here rather than from layout().
+    if (!checking() && (shared("panels.shown") ?? []).join() !== visible.join()) setShared("panels.shown", visible);
+    this.applyPanels(root, visible, cx);
+    return facts;
+  }
+
   render(cx) {
     const t = theme();
     if (this.menu) return this.renderMenu(t);
+    if (props()?.strip) {
+      this.keep(layout(), cx);
+      return this.renderStrip(t);
+    }
     spinnersFor(this.spinners ?? null);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
@@ -409,23 +531,20 @@ export default class Tabs extends View {
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     const allPanes = panes();
-    const root = layout(), sidebar = findNode(root, SIDEBAR.id), w = window();
-    rememberWidth(root, sidebar);
-    this.syncSidebar(sidebar);
-    // With the sidebar gone the sheet would touch the window's edge: give it the same margin as on the right.
-    const leftMargin = findNode(root, "sheet-left-margin");
-    if (leftMargin && Boolean(leftMargin.hidden) === Boolean(sidebar?.hidden))
-      run(sidebar?.hidden ? "layout.show" : "layout.hide", { id: "sheet-left-margin" });
+    const w = window();
+    const kept = shared("layout.facts");
+    const facts = kept?.strip && kept.layout === shared("layout") ? kept : this.keep(layout(), cx);
+    const sidebar = { hidden: facts.sidebar.hidden, size: { px: facts.sidebar.px ?? undefined } };
     // Old saved rails and a dragged-narrow sidebar can be smaller than the window buttons.
-    const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && root?.traffic_lights
-      ? Math.max(0, (root.traffic_lights[0] + 64) / settings().zoom - (sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0))
+    const lightsPadding = w?.platform === "macos" && w.titlebar === "none" && !w.fullscreen && facts.lights
+      ? Math.max(0, (facts.lights[0] + 64) / settings().zoom - (sidebar.hidden ? 0 : sidebar.size.px ?? 0))
       : 0;
     if (selected !== this.selected || active !== this.selectedIndex) {
       this.selected = selected;
       this.selectedIndex = active;
       if (active >= 0) this.scroll.scroll_to_item(active);
     }
-    const enabled = [...(shared("workspace.panels") ?? ["files"]).filter(id => PANELS.includes(id)), "ccswap", "meals"];
+    const enabled = enabledPanels();
     const windows = w?.platform === "windows";
     const rowWidth = (this.rowWidth ?? Infinity) / settings().zoom;
     const captions = w?.buttons ? 3 * (windows ? 28 : 22) + 2 * 8 + 16 : 0;
@@ -440,8 +559,10 @@ export default class Tabs extends View {
     // Keep room for the active tab before giving any of it to the panels.
     const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("ccswap") ? 92 : 0) + (enabled.includes("meals") ? 90 : 0) + 12;
     const iconWidths = enabled.filter(panel => PANELS.includes(panel)).length * 44;
-    const panelLabels = tabRoom >= 110 + panelWidths;
-    const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
+    // With the panel column open its own strip holds the panel buttons (renderStrip).
+    const strip = facts.strip;
+    const panelLabels = !strip && tabRoom >= 110 + panelWidths;
+    const panelIcons = !strip && (panelLabels || tabRoom >= 110 + iconWidths);
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
     const narrowTab = tabWidth < 145;
 
@@ -542,9 +663,7 @@ export default class Tabs extends View {
     const rect = PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
     const fade = side => div().absolute().top(0).h_full().w(36).when(side === "left", el => el.left(0)).when(side === "right", el => el.right(0))
       .child(globalThis.window.paint_path(rect, Background.linear_gradient(side === "left" ? 270 : 90, `${t.chrome}00`, t.chrome)).absolute().top(0).left(0).size_full());
-    this.takeSwap();
     const visible = this.open.filter((id) => enabled.includes(id));
-    this.applyPanels(root, visible, cx);
     const panelButton = (id, label, icon) => {
       const on = visible.includes(id);
       return h_flex().id(`panel-${id}`).h(26).px(8).gap(6).flex_none().items_center().rounded(7)

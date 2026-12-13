@@ -6,8 +6,8 @@
     "version": "0.1.21"
   },
   "palette": [
-    { "title": "Toggle File system panel", "command": "logo-tabs.panel-files", "group": "View", "words": "show hide side" },
-    { "title": "Toggle Accounts panel", "command": "logo-tabs.panel-ccswap", "group": "View", "words": "show hide usage ccswap claude codex" },
-    { "title": "Toggle Nutrition panel", "command": "logo-tabs.panel-meals", "group": "View", "words": "show hide meals calories" }
+    { "title": "Collapse or expand File system panel", "command": "logo-tabs.panel-files", "group": "View", "words": "show hide side fold toggle" },
+    { "title": "Collapse or expand Accounts panel", "command": "logo-tabs.panel-ccswap", "group": "View", "words": "show hide usage ccswap claude codex" },
+    { "title": "Collapse or expand Nutrition panel", "command": "logo-tabs.panel-meals", "group": "View", "words": "show hide meals calories" }
   ]
 }

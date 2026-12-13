@@ -1,12 +1,13 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { layout, shared, setShared, settings } from "herdr";
+import { shared, setShared, settings } from "herdr";
 import { Entrance, fadeIn } from "./motion.js";
 
 // A drag grip drawn over the top centre of a side panel: dots that appear when the pointer is near. Press it and
 // release over another panel to swap their places; the tab row takes the request from shared "panel.swap".
 // The panel under the pointer works out for itself that it is the drop target from the window-wide mouse events
 // (a release is not delivered to a different panel's view). `host` is the panel's view; its root must be `.relative()`.
+const HEIGHT_SETTLE_MS = 150;
 const inside = (point, bounds) =>
   Boolean(point && bounds && point.x >= 0 && point.y >= 0 && point.x <= bounds.width && point.y <= bounds.height);
 
@@ -19,11 +20,16 @@ export function panelGrip(host, id, t) {
   const dot = () => div().size(3).rounded(2).bg(source ? t.foreground : t.muted);
   const row = () => h_flex().gap(3).child(dot()).child(dot()).child(dot());
   return div().id(`panel-drag-${id}`).absolute().inset_0()
-    // The tab row needs real heights to fold a panel without resizing the ones below it.
+    // logo-tabs needs real heights to fold a panel without resizing the ones below it. A setShared redraws
+    // every mod, so a height goes out only once it has held still (not on each frame of a fold or a drag).
     .on_size_change((size, cx) => {
       const zoom = settings().zoom, px = Math.round(size.height / zoom), width = Math.round(size.width / zoom);
-      const heights = shared("panels.heights") ?? {};
-      if (heights[id] !== px) setShared("panels.heights", { ...heights, [id]: px });
+      const seq = host.heightSeq = (host.heightSeq ?? 0) + 1;
+      cx.timer.after(HEIGHT_SETTLE_MS, () => {
+        if (seq !== host.heightSeq) return;
+        const heights = shared("panels.heights") ?? {};
+        if (heights[id] !== px) setShared("panels.heights", { ...heights, [id]: px });
+      });
       if (width !== host.panelWidth) { host.panelWidth = width; cx.notify(); }
     })
     .on_window_mouse_move((e, cx) => {
@@ -92,13 +98,12 @@ export function panelTitle(id, name, t) {
     .child(svg(`mods/files-grip/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim));
 }
 
-const blockHidden = (node, id) => node?.id === id ? Boolean(node.hidden)
-  : (node?.children ?? []).reduce((found, child) => found ?? blockHidden(child, id), undefined);
 
-// The panel's block snaps open, shut or folded; what the panel draws fades in after each change.
+// The panel's block snaps open or shut; what the panel draws fades in after it's shown. Folding and
+// opening again don't fade: the title stays put through them.
 export function panelFade(host, id, content, cx) {
   host.fade ??= new Entrance();
-  host.fade.watch(`${blockHidden(layout(), `p-${id}`)}|${isCollapsed(id)}`, cx);
+  host.fade.watch(String((shared("panels.shown") ?? [id]).includes(id)), cx);
   return fadeIn(div().id(`panel-fade-${id}`).size_full().child(content), host.fade);
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// `open` for Herdr terminals: files go to a viewer tab in the shown space, everything else
+// `open` for Herdr terminals: files go to a viewer tab in the calling terminal's space, everything else
 // (URLs, folders, web pages, any flag such as -a or -R) to macOS's /usr/bin/open.
 // Outside Herdr, or when Herdr can't take a file, it behaves exactly like /usr/bin/open.
 // getBuiltinModule works whether Node reads this extensionless file as CommonJS or as a module.
@@ -33,7 +33,8 @@ function target(arg) {
 const herdr = (...a) => spawnSync("herdr-app", ["do", ...a], { encoding: "utf8" }).status === 0;
 
 function show(t) {
-  if (herdr(`files-grip.open:${JSON.stringify({ ...t, root: process.cwd() })}`)) return true;
+  const terminal = process.env.HC_TERMINAL_ID || undefined;
+  if (herdr(`files-grip.open:${JSON.stringify({ ...t, root: process.cwd(), terminal })}`)) return true;
   return herdr("tab.new", "--mod", "viewer", "--name", basename(t.path), "--props", JSON.stringify({ path: t.path }));
 }
 

@@ -1,6 +1,6 @@
 // Unified diffs, side by side or in one column: a header per file, hunks with their own actions
 // (stage, unstage, revert) when the diff comes from Git, and the changed part of each line marked.
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, v_virtual_list } from "gpui-base";
 import { readTextFile, settings } from "herdr";
 import { fmtBytes, chip, toggle, message, sep, pref, setPref } from "./util.js";
@@ -22,7 +22,20 @@ const untab = s => s.replace(/\t/g, "    ");
 // `scroll` (a ScrollHandle made by the owner) lets step() bring the next or previous hunk into view.
 export class DiffView {
   // `path` names the language when a diff has no file header of its own.
-  constructor({ rows, files }, { split = true, actions = null, header = true, wrap = wrapPreference(), scroll = null, vscroll = null, path = null } = {}) {
+  // `review` makes lines pickable for comments: { mark(key) → "thread" | "pending" | "resolved" | null,
+  // selected: key | null, onLine(anchor, cx) }, where an anchor is { file, side: "LEFT" | "RIGHT", n, key }
+  // as GitHub places a review comment (context lines count on the new side).
+  constructor({ rows, files }, { split = true, actions = null, header = true, wrap = wrapPreference(), scroll = null, vscroll = null, path = null, review = null } = {}) {
+    this.review = review;
+    this.fileOf = new Map();
+    this.newOf = new Map();
+    let at = null;
+    for (const r of rows) {
+      if (r.file) { at = r.file.name; continue; }
+      if (r.a) this.fileOf.set(r.a, at);
+      if (r.b) this.fileOf.set(r.b, at);
+      if (r.a?.kind === "ctx" && r.b) this.newOf.set(r.a, r.b);
+    }
     this.vscroll = vscroll;
     this.path = path;
     this.rows = rows;
@@ -164,13 +177,50 @@ export class DiffView {
       .children(this.pieces(t, s, range, tint(s.kind === "del" ? t.ansi1 : t.ansi2, "48")));
   }
 
-  side(t, s, w, other, m) {
+  anchor(s) {
+    const side = s.kind === "del" ? "LEFT" : "RIGHT";
+    const n = s.kind === "ctx" ? (this.newOf.get(s) ?? s).n : s.n;
+    const file = this.fileOf.get(s) ?? this.path ?? "";
+    return { file, side, n, key: `${file}|${side}|${n}` };
+  }
+
+  // Brings a review anchor's line into view.
+  reveal(key) {
+    const rows = this.shown(), has = s => s && s.kind !== undefined && this.anchor(s).key === key;
+    const i = rows.findIndex(r => has(r.a) || has(r.b) || has(r.one));
+    const handle = this.long ? this.vscroll : this.scroll;
+    if (i >= 0) handle?.scroll_to_item(Math.max(0, i - 3));
+  }
+
+  // A click on a long diff's row (virtual rows can't hold handlers): the side under the press.
+  pickRow(r, width, cx) {
+    if (!this.review || !r || r.file || r.hunk !== undefined) return;
+    const left = (this.pressX ?? 0) < Math.floor((width - 1) / 2);
+    const s = r.one ?? (left ? r.a ?? r.b : r.b ?? r.a);
+    if (s) this.review.onLine(this.anchor(s), cx);
+  }
+
+  gutter(t, s, live) {
+    const rv = this.review;
+    if (!rv || !s) return div().w(44).flex_none().pr(8).text_right().text_color(t.dim).child(s ? String(s.n) : "");
+    const a = this.anchor(s), mark = rv.mark(a.key);
+    const tone = mark === "pending" ? t.ansi3 : mark === "resolved" ? t.dim : t.accent;
+    return h_flex().id(`ln-${a.key}`).w(44).flex_none().pr(8).gap(3).justify_end().items_center().text_color(mark ? tone : t.dim)
+      .when(live, el => el.cursor_pointer().hover(st => st.text_color(t.foreground)).tooltip("Comment on this line")
+        .on_click((_e, cx) => { cx.stop_propagation(); rv.onLine(a, cx); }))
+      .when(Boolean(mark), el => el.child(svg("mods/files-grip/i/message-square.svg").size(10).flex_none()))
+      .child(String(s.n));
+  }
+
+  side(t, s, w, other, m, live = false) {
     const bg = s?.kind === "del" ? t.ansi1 : s?.kind === "add" ? t.ansi2 : null;
     const cols = Math.max(8, Math.floor((w - m.gutter - 12) / m.cw));
+    const picked = this.review?.selected && s && this.anchor(s).key === this.review.selected;
     return h_flex().w(w).flex_none().self_stretch().items_start().py(Math.floor((m.row - m.size * 1.25) / 2)).overflow_hidden()
       .when(Boolean(bg), el => el.bg(tint(bg, "1c")))
       .when(!s, el => el.bg(tint(t.foreground, "05")))
-      .child(div().w(44).flex_none().pr(8).text_right().text_color(t.dim).child(s ? String(s.n) : ""))
+      .when(Boolean(picked), el => el.bg(tint(t.accent, "30")))
+      .child(this.gutter(t, s, live))
       .child(div().w(14).flex_none().text_color(bg ?? t.dim).child(s?.kind === "del" ? "−" : s?.kind === "add" ? "+" : ""))
       .child(s ? this.text(t, s, other, cols).text_color(t.foreground) : div().flex_1());
   }
@@ -195,12 +245,12 @@ export class DiffView {
       .child(div().text_color(t.ansi2).child(`+${r.file.adds}`))
       .child(div().text_color(t.ansi1).child(`−${r.file.dels}`));
     if (r.hunk !== undefined) return this.hunkRow(t, r, live, m, width);
-    if (r.one) return line(h_flex().w(width).flex_none()).child(this.side(t, r.one, width, this.pairs.get(r.one), m));
+    if (r.one) return line(h_flex().w(width).flex_none()).child(this.side(t, r.one, width, this.pairs.get(r.one), m, live));
     const pair = r.a?.kind === "del" && r.b?.kind === "add";
     return line(h_flex().w(width).flex_none())
-      .child(this.side(t, r.a, half, pair ? r.b : null, m))
+      .child(this.side(t, r.a, half, pair ? r.b : null, m, live))
       .child(div().w(1).flex_none().self_stretch().bg(t.border))
-      .child(this.side(t, r.b, half, pair ? r.a : null, m));
+      .child(this.side(t, r.b, half, pair ? r.a : null, m, live));
   }
 
   // Moves to the next or previous hunk (dir 1 or -1), wrapping around.
@@ -245,10 +295,13 @@ export class DiffView {
       : v_virtual_list("diff-rows", rows.length, sized ? this.heights(rows, m) : m.row, i => String(i),
         range => rows.slice(range.start, range.end).map(r => this.row(t, r, width, false, m)))
         .when(Boolean(this.vscroll), el => el.track_scroll(this.vscroll))
+        .when(Boolean(this.review), el => el.on_item_click((key, cx) => this.pickRow(rows[Number(key)], width, cx)))
         .h(Math.max(0, size.height)).w(width);
     this.long = !plain;
     const body = wrap ? div().absolute().inset_0().child(list)
-      : div().id("diff-x").absolute().inset_0().overflow_x_scroll().child(div().w(width).h_full().child(list));
+      : div().id("diff-x").absolute().inset_0().overflow_x_scroll().child(div().id("diff-content").w(width).h_full()
+        .when(Boolean(this.review) && !plain, el => el.on_mouse_down("left", e => { this.pressX = (e.local_position?.x ?? 0) / (settings().zoom || 1); }))
+        .child(list));
     return frame.child(body).child(Scrollbar.vertical("diff-rows").absolute().inset_0());
   }
 

@@ -71,6 +71,20 @@ export function items(spec) {
         ["stash-staged", "archive", "Stash staged changes", t.staged > 0],
         ["stash-pop", "archive-restore", "Pop latest stash", t.stashes > 0],
       ];
+    case "pr":
+      return [
+        ["pr-open", "git-pull-request", "Open"],
+        ["pr-web", "external-link", "Open on GitHub"],
+        ["pr-checks", "circle-check", "Checks"],
+        "-",
+        ["pr-checkout", "git-branch", t.current ? "Checked out" : "Check out", !t.current],
+        ["pr-copy-link", "copy", "Copy link"],
+        ["pr-copy-branch", "copy", "Copy branch name"],
+        "-",
+        ...(t.mine ? [] : [["pr-approve", "circle-check", "Approve", !t.draft]]),
+        ...(t.draft ? [["pr-ready", "eye", "Mark ready for review"]] : t.mine ? [["pr-draft", "git-pull-request-draft", "Convert to draft"]] : []),
+        ["pr-merge", "git-merge", "Merge…", !t.draft],
+      ];
     case "commit":
       return [
         ["commit", "check", "Commit"],

@@ -236,8 +236,8 @@ export function serverPorts(ports, args) {
   return kept.length ? kept : ports;
 }
 
-// `docker ps --format '{{json .}}'` lines -> containers with published ports.
-export function dockerContainers(text) {
+// `docker ps --format '{{json .}}'` lines -> every container listed, published ports or not.
+export function allContainers(text) {
   const out = [];
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
@@ -248,15 +248,21 @@ export function dockerContainers(text) {
       return i < 0 ? [kv, ""] : [kv.slice(0, i), kv.slice(i + 1)];
     }));
     const ports = [...new Set([...(c.Ports ?? "").matchAll(/(?:[\d.]+|\[?::\]?):(\d+)->\d+\/tcp/g)].map((m) => Number(m[1])))].sort((a, b) => a - b);
-    if (!ports.length) continue;
     out.push({
       id: c.ID, name: c.Names, image: c.Image, ports,
       project: labels["com.docker.compose.project"] ?? null,
       folder: labels["com.docker.compose.project.working_dir"] ?? null,
       service: labels["com.docker.compose.service"] ?? null,
+      session: labels["org.testcontainers.session-id"] ?? null,
+      health: c.HealthStatus && c.HealthStatus !== "none" ? c.HealthStatus : null,
     });
   }
   return out;
+}
+
+// Containers with published ports, for matching to the terminal that started them.
+export function dockerContainers(text) {
+  return allContainers(text).filter((c) => c.ports.length);
 }
 
 // A container's name for the list: its compose service, else its image without registry or tag.

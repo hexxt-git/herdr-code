@@ -1,6 +1,6 @@
 // The Files mod's link to Git and the app: where the panel is, the shared status scan, Git commands,
 // and opening files in viewer tabs.
-import { spaces, panes, focused, exec, shared, setShared, run, notify, window, appHome, theme } from "herdr";
+import { spaces, panes, terminals, focused, exec, shared, setShared, run, notify, window, appHome, theme } from "herdr";
 import { parseStatus } from "./git.js";
 import ICONS from "./icons.js";
 export { copyText } from "./sys.js";
@@ -162,7 +162,7 @@ export const PASS_THROUGH = /\.(html?|xhtml|webloc|url|app)$/i;
 
 const VIDEO = /\.(mp4|m4v|mov|qt|webm|mkv|avi|mpe?g|m2v|m2ts|mts|3gp|3g2|ogv|flv|f4v|wmv|asf|vob|mxf|hevc|h26[45]|divx|rmvb?|y4m)$/i;
 
-// Opens a file (or a view of it) in a viewer tab of the shown space. An open tab for the same thing is
+// Opens a file (or a view of it) in a viewer tab of the shown space, or of `terminal`'s space (which is then shown). An open tab for the same thing is
 // selected; otherwise the space's temporary tab is replaced (unless it has unsaved edits). `keep` makes
 // the tab permanent. `view` is a viewer view other than the file itself: "diff" (props.staged) or
 // "commit" (props.commit). `goto` ({ line, col, len }) puts the cursor there.
@@ -195,10 +195,23 @@ const sameView = (e, req) => e.path === req.path && (e.on ?? null) === (req.on ?
   && (e.view ?? null) === (req.view ?? null) && (e.commit ?? null) === (req.props?.commit ?? null)
   && Boolean(e.staged) === Boolean(req.props?.staged);
 
+// The space showing a terminal, or its nearest parent's: sub-agents often have no pane of their own.
+function spaceOf(terminal) {
+  const all = spaces(), seen = new Set();
+  for (let t = terminal; t && !seen.has(t); t = terminals().find(x => x.address === t)?.parent ?? null) {
+    seen.add(t);
+    const tab = panes().find(p => p.terminal === t)?.tab;
+    const space = tab && all.find(s => s.tabs.some(x => x.id === tab));
+    if (space) return space;
+  }
+  return null;
+}
+
 async function openNow(req) {
   const { path, root, keep = false, goto = null, view = null } = req, on = req.on ?? null;
-  const space = spaces().find(s => s.active);
+  const space = (req.terminal && spaceOf(req.terminal)) ?? spaces().find(s => s.active);
   if (!space) return false;
+  if (!space.active) run("space.select", { id: space.id });
   const all = shared("viewer.tabs") ?? {};
   const here = new Set(space.tabs.map(tab => tab.id));
   const mine = Object.entries(all).filter(([id]) => here.has(id));
