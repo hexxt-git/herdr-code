@@ -58,6 +58,8 @@ export default class FilesMod extends View {
 const key = memo => JSON.stringify(location(memo));
 // The tree is a virtual list (only rows on screen are built), so it can hold big projects whole.
 const PER_FOLDER = 5000, TOTAL = 50000, ROW = 26, INDENT = 16;
+// Places (spaces' folders) whose tree, Git state and graph are kept for an instant return.
+const SAVED_PLACES = 16;
 const MODES = [["files", "Files"], ["changes", "Changes"], ["search", "Search"], ["prs", "PRs"]];
 
 // Local folders are read in-process (no program started per folder); another machine's, or a folder
@@ -258,16 +260,23 @@ class Panel {
     const visiting = next !== this.context?.key;
     if (visiting) {
       if (this.context) {
-        this.saved.set(this.context.key, { folders: this.folders });
+        // What this place showed, so coming back shows it at once while it's checked again.
+        this.saved.delete(this.context.key);
+        this.saved.set(this.context.key, {
+          folders: this.folders, entries: this.entries, repo: this.repo, git: this.git, limited: this.limited,
+          changes: this.changes.snapshot(), prs: this.prs.snapshot(),
+        });
+        while (this.saved.size > SAVED_PLACES) this.saved.delete(this.saved.keys().next().value);
         this.context.watch?.pending?.cancel();
       }
       const saved = this.saved.get(next);
-      this.context = { key: next, cwd, on, dirtyAt: 0 }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      this.pending = new Set(); this.error = null; this.limited = false; this.edit = null;
-      this.repo = null; this.git = null; this.flat = null; this.treeVersion++;
+      this.context = { key: next, cwd, on, dirtyAt: 0 }; this.root = cwd; this.on = on;
+      this.entries = saved?.entries ?? new Map(); this.folders = new Set(saved?.folders);
+      this.pending = new Set(); this.error = null; this.limited = saved?.limited ?? false; this.edit = null;
+      this.repo = saved?.repo ?? null; this.git = saved?.git ?? null; this.flat = null; this.treeVersion++;
       this.loading = false;
-      this.changes.visit();
-      this.prs.visit();
+      this.changes.visit(saved?.changes);
+      this.prs.visit(saved?.prs);
       this.search.visit();
     }
     const context = this.context;

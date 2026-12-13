@@ -27,7 +27,15 @@ export class Graph {
     this.expanded = null;
   }
 
-  visit() { this.commits = null; this.rows = null; this.key = null; this.error = null; this.expanded = null; this.cap = null; }
+  // A new place: what the graph showed there last time (snapshot()), if anything, until it's checked.
+  visit(saved) {
+    this.commits = saved?.commits ?? null; this.rows = saved?.rows ?? null; this.key = saved?.key ?? null;
+    this.error = saved?.error ?? null; this.expanded = saved?.expanded ?? null; this.cap = saved?.cap ?? null;
+  }
+
+  snapshot() {
+    return { commits: this.commits, rows: this.rows, key: this.key, error: this.error, expanded: this.expanded, cap: this.cap };
+  }
 
   // After each status scan: reload when HEAD, the upstream or the scope moved.
   scanned(cx) {

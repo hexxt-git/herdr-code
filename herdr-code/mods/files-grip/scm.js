@@ -34,15 +34,20 @@ export class Changes {
     this.message = "";
   }
 
-  // A new folder: its own message and stashes.
-  visit() {
-    this.graph.visit();
-    this.limits = {};
-    this.stashes = [];
-    this.p.operation = null;
-    this.loadedFor = null;
-    this.message = "";
-    this.input.set_value("");
+  // A new folder: its own message and stashes. `saved` is what this panel showed there last time
+  // (snapshot()), shown again at once while the next scan checks it.
+  visit(saved) {
+    this.graph.visit(saved?.graph);
+    this.limits = saved?.limits ?? {};
+    this.stashes = saved?.stashes ?? [];
+    this.p.operation = saved?.operation ?? null;
+    this.loadedFor = saved?.loadedFor ?? null;
+    this.message = saved?.loadedFor ? localStorage.getItem(`msg:${saved.loadedFor}`) ?? "" : "";
+    this.input.set_value(this.message);
+  }
+
+  snapshot() {
+    return { graph: this.graph.snapshot(), limits: this.limits, stashes: this.stashes, operation: this.p.operation, loadedFor: this.loadedFor };
   }
 
   // Each finished status scan: pick up the message kept for this repository, and the stashes when shown.

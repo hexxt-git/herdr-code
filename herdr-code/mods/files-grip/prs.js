@@ -41,7 +41,9 @@ export class Prs {
     this.at = 0;
   }
 
-  visit() { this.list = null; this.error = null; this.key = null; }
+  visit(saved) { this.list = saved?.list ?? null; this.error = saved?.error ?? null; this.key = saved?.key ?? null; this.at = saved?.at ?? 0; }
+
+  snapshot() { return { list: this.list, error: this.error, key: this.key, at: this.at }; }
 
   // From each status scan and when the mode is shown: refresh every couple of minutes, or for a new repo.
   scanned(cx, force = false) {
