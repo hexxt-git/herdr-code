@@ -124,11 +124,58 @@ function parseKeys(tab) {
 }
 const PAL_E = parseKeys(EVENING), PAL_M = parseKeys(MORNING);
 
-// Interpolates in sRGB (perceptually even), returns linear-light colours.
-function palette(tab, e) {
+// Deep night by the local clock: `e` here is the hour. Each phase also carries its two stream
+// colours (linear light). Between anchors the colours blend; the table wraps round midnight.
+const NIGHTS = [
+  [6.5, "#050a16", "#0a1424", "#121e34", "#16243a", "#000000", 0, "#202c44", "#0a101e"],
+  [19.5, "#080c2a", "#10163e", "#1a2052", "#1e2456", "#000000", 0, "#2c3062", "#141838"],
+  [21, "#060c24", "#0c1636", "#14224a", "#18284e", "#000000", 0, "#26345a", "#0c1430"],
+  [22.5, "#160a34", "#2a1250", "#421c6a", "#4c2272", "#000000", 0, "#4e2e7a", "#1e103c"],
+  [23.25, "#12082a", "#220e40", "#341656", "#3a1a5c", "#000000", 0, "#3e2864", "#180c30"],
+  [24.5, "#04101a", "#06201e", "#0e3a2a", "#1c4428", "#000000", 0, "#1e3c34", "#06141a"],
+  [25.5, "#030c14", "#051a18", "#0a2e22", "#163624", "#000000", 0, "#182e2a", "#040e12"],
+  [26.75, "#020205", "#05060c", "#0b0d18", "#0d0f1c", "#000000", 0, "#1a1c28", "#06070c"],
+  [28, "#020306", "#05070e", "#0b0f1c", "#0d1120", "#000000", 0, "#1a1e2c", "#06080e"],
+  [29.5, "#050a16", "#0a1424", "#121e34", "#16243a", "#000000", 0, "#202c44", "#0a101e"],
+];
+// Kept close to each phase's own hue: the swirls should read as soft shading, not a second colour.
+const NIGHT_STREAMS = [
+  [[0.015, 0.04, 0.1], [0.01, 0.03, 0.07]],
+  [[0.04, 0.03, 0.13], [0.02, 0.03, 0.09]],
+  [[0.015, 0.04, 0.12], [0.01, 0.03, 0.08]],
+  [[0.12, 0.03, 0.24], [0.06, 0.02, 0.15]],
+  [[0.09, 0.02, 0.18], [0.05, 0.01, 0.11]],
+  [[0.008, 0.12, 0.07], [0.005, 0.03, 0.06]],
+  [[0.006, 0.08, 0.05], [0.004, 0.02, 0.045]],
+  [[0.03, 0.03, 0.07], [0.01, 0.02, 0.05]],
+  [[0.03, 0.04, 0.08], [0.01, 0.02, 0.05]],
+  [[0.015, 0.04, 0.1], [0.01, 0.03, 0.07]],
+];
+const PAL_N = parseKeys(NIGHTS);
+PAL_N.forEach((row, i) => (row.streams = NIGHT_STREAMS[i]));
+
+// The night palette (sRGB rows, like parseKeys gives) and stream colours for a local hour.
+function nightAt(hour) {
+  let h = ((hour % 24) + 24) % 24;
+  if (h < PAL_N[0].e) h += 24;
+  let i = 1;
+  while (i < PAL_N.length - 1 && h > PAL_N[i].e) i++;
+  const a = PAL_N[i - 1], b = PAL_N[i];
+  const t = smooth(a.e, b.e, h);
+  const row = { e: -20, glowAmt: 0 };
+  for (const k of KEYS) row[k] = mix3(a[k], b[k], t);
+  const streams = [mix3(a.streams[0], b.streams[0], t), mix3(a.streams[1], b.streams[1], t)];
+  return { row, streams };
+}
+
+// Interpolates in sRGB (perceptually even), returns linear-light colours. `night` stands in for
+// the table's deep-night rows.
+function palette(tab, e, night) {
   let i = 1;
   while (i < tab.length - 1 && e > tab[i].e) i++;
-  const a = tab[i - 1], b = tab[i];
+  let a = tab[i - 1], b = tab[i];
+  if (night && a.e <= -20) a = night;
+  if (night && b.e <= -20) b = night;
   let t = clamp01((e - a.e) / (b.e - a.e));
   t = t * t * (3 - 2 * t);
   const out = { glowAmt: mix(a.glowAmt, b.glowAmt, t) };
@@ -325,7 +372,8 @@ export async function paint(state, width, height, opts = {}) {
   const moonOn = night;
 
   // Palette for this moment, then weather grading.
-  const P = palette(evening ? PAL_E : PAL_M, elev);
+  const NP = nightAt(Number.isFinite(+state.hour) ? +state.hour : 21);
+  const P = palette(evening ? PAL_E : PAL_M, elev, NP.row);
   const ds = wx.desat, br = wx.bright;
   for (const k of ["zen", "mid", "hor", "horSun"]) P[k] = scale3(desat(P[k], ds), br);
   P.lit = scale3(desat(P.lit, ds * 0.8), br);
@@ -396,16 +444,15 @@ export async function paint(state, width, height, opts = {}) {
   // Twist strength (in points) and frequency; the offsets move with the half-hourly seed.
   const TW = { a1: 150, f1: 1.25, a2: 60, f2: 2.7 };
   const tox = 13.7 + seed * 0.31 + rnd() * 20, toy = 7.1 + rnd() * 20;
-  // The streams' hue: the warm horizon light in twilight, a brighter sky tone by day, a violet at night.
   // Two stream colours, in linear light: cyan and indigo by day, the horizon's fire and plum in
-  // twilight, violet and deep teal at night. Weather greys them like the rest of the sky.
+  // twilight, the night phase's pair after dark. Weather greys them like the rest of the sky.
   const day = (1 - twi) * (1 - night);
   const streamC = (d, t, n) => scale3(desat(mix3(mix3(d, t, twi / Math.max(1e-6, twi + day) || 0), n, night), Math.min(1, ds + calm)), br * (1 - calm * 0.35));
   const STREAM = {
-    c1: streamC([0.03, 0.42, 0.85], P.horSun, [0.12, 0.05, 0.36]),
-    c2: streamC([0.1, 0.06, 0.6], [0.42, 0.03, 0.32], [0.01, 0.1, 0.22]),
-    amt: 0.5 * (1 - 0.55 * Math.min(1, cover)),
-    rib: 0.3 * (1 - 0.6 * Math.min(1, cover)),
+    c1: streamC([0.03, 0.42, 0.85], P.horSun, NP.streams[0]),
+    c2: streamC([0.1, 0.06, 0.6], [0.42, 0.03, 0.32], NP.streams[1]),
+    amt: 0.5 * (1 - 0.55 * Math.min(1, cover)) * (1 - 0.3 * night),
+    rib: 0.3 * (1 - 0.6 * Math.min(1, cover)) * (1 - 0.5 * night),
   };
 
   // Pass 2: shade sky, glow, clouds and atmosphere in linear light.
@@ -626,6 +673,7 @@ export async function paint(state, width, height, opts = {}) {
   // Display transform: shoulder, sRGB, saturation, position-dependent legibility caps.
   const vivid = 1 + 0.55 * (1 - 0.6 * wx.desat) * (0.7 + 0.3 * twi);
   const exposure = light ? 1.0 : 1.12 + 0.3 * night * Math.min(1, cover + 0.3);
+  const warmFix = 1 - night;
   for (let j = 0; j < lh; j++) {
     const yp = (j * S) / K;
     // Luma ceiling: brightest in the crown, lowest behind the search field and "Spaces".
@@ -649,7 +697,9 @@ export async function paint(state, width, height, opts = {}) {
         if (r < 0) r = 0; if (g < 0) g = 0; if (b < 0) b = 0;
       }
       // Dim yellows read as olive and dim oranges as brown on a dark UI; lean them toward gold and ember red.
-      if (r > b) {
+      // Off at night: it flips the night's yellow-greens to brown, with a hard edge where r crosses b.
+      if (r > b && warmFix > 0) {
+        const g0 = g, b0 = b;
         const gmax = 0.74 * r + 0.26 * b;
         if (g > gmax) g = gmax + (g - gmax) * 0.2;
         if (g > b) {
@@ -658,6 +708,7 @@ export async function paint(state, width, height, opts = {}) {
           g = b + (g - b) * (1 - 0.6 * dim);
           b += (g - b) * 0.4 * dim;
         }
+        g = mix(g0, g, warmFix); b = mix(b0, b, warmFix);
       }
       const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       if (luma > lumaKnee) {

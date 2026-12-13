@@ -91,11 +91,12 @@ async function fetchWeather() {
 // Without a fix yet: the time zone's longitude, a middling latitude.
 const guessPlace = () => ({ lat: 35, lon: -new Date().getTimezoneOffset() / 4 });
 
-// The tour: a day of clear sky, then each weather at noon, sunset and night.
+// The tour: a day of clear sky, each weather at noon, sunset and night, then the night's phases.
 export const TOUR = [
   ...[[40, false], [8, false], [-2, false], [2, true], [-5, true], [-25, false]].map(([elev, evening]) => ({ elev, evening, weather: "clear", seed: 7 })),
   ...WEATHERS.filter(w => w !== "clear").flatMap(weather =>
     [[40, false], [2, true], [-25, false]].map(([elev, evening]) => ({ elev, evening, weather, seed: 7 }))),
+  ...[19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6].map(hour => ({ elev: -35, evening: false, weather: "clear", seed: 100 + hour * 37, hour })),
 ];
 
 // ---- the owner: picks the scene, paints, publishes ----
@@ -139,6 +140,8 @@ export class SkyPainter {
       weather: this.fix?.weather ?? "clear",
       // The folds move on every half hour, so the sky keeps changing a little even when nothing else does.
       seed: Math.floor(now.getTime() / 1800e3) % 997,
+      // Local clock to the half hour: picks the night's phase.
+      hour: Math.floor((now.getHours() + now.getMinutes() / 60) * 2) / 2,
     };
   }
 
@@ -150,7 +153,8 @@ export class SkyPainter {
       const scale = 1.5;
       const width = this.width + SKY_BEYOND;
       const w = Math.round(width * scale), h = Math.round(SKY_HEIGHT * scale);
-      const id = `${this.build}_${state.elev}_${state.evening ? "pm" : "am"}_${state.weather}_${state.seed}_${state.light ? "l" : "d"}_${w}`;
+      const hour = state.elev < -14 ? `_h${state.hour ?? 21}` : "";
+      const id = `${this.build}_${state.elev}_${state.evening ? "pm" : "am"}${hour}_${state.weather}_${state.seed}_${state.light ? "l" : "d"}_${w}`;
       if (shared(KEY)?.id === id) return;
       // A paint the engine stops (or that sleep interrupts) never reaches `finally`: the lock expires.
       if (Date.now() - this.painting < PAINT_LOCK_MS) { this.again = true; return; }
