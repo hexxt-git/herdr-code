@@ -5,6 +5,7 @@ import { v_flex, h_flex, Scrollbar, InputState, Input } from "gpui-base";
 import { exec, readTextFile, settings, notify } from "herdr";
 import { extOf, fmtBytes, chip, message, sep, searchBox } from "./util.js";
 import { stat, copyText } from "./sys.js";
+import { segmented } from "./motion.js";
 
 // A plist as JSON: plutil on macOS, else Python's plistlib (which refuses dates and data the same way).
 const PLIST = `if command -v plutil >/dev/null; then plutil -convert json -r -o - "$1"
@@ -253,12 +254,9 @@ export class TreeKind {
 
 // The Text | Tree control, shared by the text and tree views of the same file.
 export function viewSwitch(t, current, v) {
-  return h_flex().h(18).flex_none().items_center().gap(1)
-    .children([["text", "Text"], ["tree", "Tree"]].map(([kind, label]) => h_flex().id(`view-${kind}`).h_full().px(7).items_center().rounded(4)
-      .cursor_pointer().text_size(11)
-      .text_color(current === kind ? t.foreground : t.muted).when(current === kind, el => el.bg(t.selected))
-      .hover(s => s.text_color(t.foreground))
-      .accessibility_label(`${label} view${current === kind ? ", current" : ""}`)
-      .on_click((_e, cx) => { if (current !== kind) v.switchKind(kind, cx); })
-      .child(label)));
+  return segmented(v, t, {
+    id: "data-view", size: "bar", current,
+    items: [{ key: "text", label: "Text" }, { key: "tree", label: "Tree" }],
+    onSelect: (kind, cx) => v.switchKind(kind, cx),
+  });
 }

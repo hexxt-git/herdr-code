@@ -5,8 +5,9 @@ import { div, image, svg, PathBuilder, Background } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, appHome, settings, window } from "herdr";
 import { exists, mkdir } from "fs/promises";
-import { extOf, chip, sep, pref, setPref } from "./util.js";
+import { extOf, sep, pref, setPref } from "./util.js";
 import { stat } from "./sys.js";
+import { segmented } from "./motion.js";
 
 const MODES = [["side", "2-up", "Side by side"], ["swipe", "Swipe", "Swipe between them"], ["fade", "Fade", "Fade from one to the other"], ["heat", "Heat", "Heat map of what changed"]];
 const PAD = 24;
@@ -245,8 +246,11 @@ export class ImageDiff {
     }
     const right = [];
     if (this.both) {
-      right.push(h_flex().gap(1).items_center().children(MODES.map(([m, label, long], i) =>
-        chip(t, `imgdiff-${m}`, label, cx => this.setMode(m, cx), this.mode === m).tooltip(`${long} (${i + 1})`))));
+      right.push(segmented(this, t, {
+        id: "imgdiff-mode", size: "bar", current: this.mode,
+        items: MODES.map(([key, label, long], i) => ({ key, label, tooltip: `${long} (${i + 1})` })),
+        onSelect: (m, cx) => this.setMode(m, cx),
+      }));
       right.push(sep(t));
     }
     return { left, right };

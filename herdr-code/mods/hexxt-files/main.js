@@ -7,7 +7,7 @@ import { v_flex, h_flex, InputState, Input, Scrollbar, v_virtual_list, VirtualLi
 import { readdir } from "fs/promises";
 import { exec, watchFolder, theme, window, settings, props, spaces, shared, setShared, run, notify, checking, nextCommand, openOverlay, closeOverlay } from "herdr";
 import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, panelFade } from "./grip.js";
-import { MS } from "./motion.js";
+import { segmented } from "./motion.js";
 import { decorations, groups, byName, watchImpact } from "./git.js";
 import { location, under, baseName, dirName, gitDo, fail, repoStatus, scanDirty, copyText, icon, isDark, openFile, shownViewerTab, repaintNewIcons } from "./repo.js";
 import { I, toneColor, iconButton, badge, folderDot, spinner, stop, press, look } from "./ui.js";
@@ -788,35 +788,16 @@ class Panel {
   header(t, wide = false) {
     const total = this.git?.total ?? 0;
     const shown = wide ? this.sideMode() : this.mode;
-    // The selected mode's pill slides between the tabs; until the tabs are measured it sits in its tab.
-    const modes = MODES.filter(([m]) => !wide || m !== "files");
-    this.tabWidths ??= {};
-    const at = modes.findIndex(([m]) => m === shown);
-    const before = modes.slice(0, at).map(([m]) => this.tabWidths[m]);
-    const measured = at >= 0 && this.tabWidths[shown] !== undefined && before.every(w => w !== undefined);
-    const pill = measured && div().id(`mode-pill-${wide ? "wide" : "narrow"}`).absolute().top(2).h(24).rounded(6).bg(t.selected)
-      .left(8 + before.reduce((sum, w) => sum + w + 1, 0)).w(this.tabWidths[shown])
-      .transition("left", { duration: MS.slide, easing: "ease-out" }).transition("width", { duration: MS.slide, easing: "ease-out" });
-    const tab = (mode, label) => {
-      const on = shown === mode;
-      return h_flex().id(`mode-${mode}`).h(24).px(7).gap(5).items_center().rounded(6).cursor_pointer()
-        .on_size_change((size, cx) => {
-          const w = size.width / settings().zoom;
-          if (this.tabWidths[mode] !== w) { this.tabWidths[mode] = w; cx.notify(); }
-        })
-        .text_color(on ? t.foreground : t.muted).when(on, el => el.font_medium()).when(on && !measured, el => el.bg(t.selected))
-        .hover(s => s.text_color(t.foreground))
-        .accessibility_label(on ? `${label}, shown` : label)
-        .on_mouse_down("left", stop)
-        .on_click((_e, cx) => this.setMode(mode, cx))
-        .child(label)
-        .when(mode === "changes" && total > 0, el => el.child(div().text_size(10.5).text_color(on ? t.muted : t.dim).child(String(total))))
-        .when(mode === "prs" && this.prs.count > 0, el => el.child(div().text_size(10.5).text_color(on ? t.muted : t.dim).child(String(this.prs.count))));
-    };
+    const counts = { changes: total, prs: this.prs.count };
+    const tabs = segmented(this, t, {
+      id: `modes-${wide ? "wide" : "narrow"}`,
+      items: MODES.filter(([m]) => !wide || m !== "files").map(([key, label]) => ({ key, label, count: counts[key] })),
+      current: shown,
+      onSelect: (mode, cx) => this.setMode(mode, cx),
+    });
     // Wide: the tabs head the right column, with that mode's buttons beside them.
-    if (wide) return h_flex().relative().h(34).flex_none().pl(8).pr(8).gap(1).items_center().text_size(12.5)
-      .when(Boolean(pill), el => el.child(pill.top(5)))
-      .children(modes.map(([m, label]) => tab(m, label)))
+    if (wide) return h_flex().h(34).flex_none().pl(8).pr(8).items_center()
+      .child(tabs)
       .child(div().flex_1())
       .child(h_flex().gap(0).items_center().children(this.modeActions(t, shown)));
     const actions = this.modeActions(t, this.mode);
@@ -825,9 +806,7 @@ class Panel {
         .child(panelTitle("files", "File system", t))
         .child(div().flex_1())
         .child(h_flex().gap(0).items_center().children(actions)))
-      .child(h_flex().relative().h(28).flex_none().px(8).gap(1).items_center().text_size(12.5)
-        .when(Boolean(pill), el => el.child(pill))
-        .children(modes.map(([m, label]) => tab(m, label))));
+      .child(h_flex().h(28).flex_none().px(8).items_center().child(tabs));
   }
 
   // The branch, its sync state and the folder: one quiet line under the header.

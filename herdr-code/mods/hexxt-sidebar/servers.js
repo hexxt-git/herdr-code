@@ -26,6 +26,7 @@ import { Logos } from "./logos.js";
 import { spaceMark } from "./spaces.js";
 import { nameOf, isAgent, serverPorts, allContainers, containerName } from "./detect.js";
 import { openPath } from "./sys.js";
+import { segmented } from "./motion.js";
 
 // Each look runs lsof and ps over every process on the machine (~150 ms of CPU), so it runs every 10 s
 // while the window is in front, and at once when a terminal starts or ends.
@@ -290,21 +291,18 @@ export class ServerList {
     });
   }
 
-  tab(t, view, label, count, on) {
-    return h_flex().id(`servers-tab-${view}`).h(22).px(6).gap(6).items_center().rounded(6)
-      .text_color(on ? t.foreground : t.dim).when(on, (el) => el.bg(t.hover))
-      .when(!on, (el) => el.cursor_pointer().hover((st) => st.text_color(t.muted)).on_click((_e, cx) => this.show(view, cx)))
-      .child(label).child(div().opacity(0.8).child(String(count)));
-  }
-
   header(t, view) {
     const servers = this.serverCount();
     const both = servers > 0 && this.containers.length > 0;
     const row = h_flex().h(28).flex_none().px(10).gap(2).items_center().text_size(11.5).font_medium().text_color(t.dim);
     if (!both) return row.px(16).gap(6).child(view === "servers" ? "Servers" : "Containers")
       .child(div().opacity(0.8).child(String(view === "servers" ? servers : this.containers.length)));
-    return row.child(this.tab(t, "servers", "Servers", servers, view === "servers"))
-      .child(this.tab(t, "containers", "Containers", this.containers.length, view === "containers"));
+    return h_flex().h(32).flex_none().px(8).items_center().child(segmented(this, t, {
+      id: "servers-view",
+      items: [{ key: "servers", label: "Servers", count: servers }, { key: "containers", label: "Containers", count: this.containers.length }],
+      current: view,
+      onSelect: (next, cx) => this.show(next, cx),
+    }));
   }
 
   rows(t, narrow) {

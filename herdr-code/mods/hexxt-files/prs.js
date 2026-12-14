@@ -4,7 +4,7 @@
 // opens its diff. Hover for check out, GitHub and more; right-click for everything else.
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar } from "gpui-base";
-import { exec, checking, notify, setShared } from "herdr";
+import { exec, notify, setShared } from "herdr";
 import { fail, copyText, icon, isDark, openFile, shownViewerTab, baseName } from "./repo.js";
 import { openPath } from "./sys.js";
 import { shortTime, pathTree } from "./git.js";

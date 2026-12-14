@@ -6,6 +6,7 @@ import { readTextFile, settings } from "herdr";
 import { fmtBytes, chip, toggle, message, sep, pref, setPref } from "./util.js";
 import { innerChange, parseDiff } from "./gitparse.js";
 import { highlightLines, grammarFor } from "./syntax.js";
+import { segmented } from "./motion.js";
 export { parseDiff };
 
 // Up to this many rows draw as plain elements (hunk buttons in the rows); longer diffs use a virtual
@@ -322,8 +323,11 @@ export class DiffView {
     return h_flex().gap(2).items_center()
       .child(toggle(t, "diff-wrap", "mods/viewer/wrap.svg", "Word wrap", this.wrap, cx => { this.wrap = !this.wrap; setPref("diff.wrap", this.wrap); onChange?.(); cx.notify(); }))
       .child(sep(t).mx(4))
-      .child(chip(t, "diff-split", "Side by side", cx => { this.split = true; setPref("diff.split", true); onChange?.(); cx.notify(); }, this.split))
-      .child(chip(t, "diff-unified", "Unified", cx => { this.split = false; setPref("diff.split", false); onChange?.(); cx.notify(); }, !this.split));
+      .child(segmented(this, t, {
+        id: "diff-layout", size: "bar", current: this.split ? "split" : "unified",
+        items: [{ key: "split", label: "Side by side" }, { key: "unified", label: "Unified" }],
+        onSelect: (key, cx) => { this.split = key === "split"; setPref("diff.split", this.split); onChange?.(); cx.notify(); },
+      }));
   }
 }
 

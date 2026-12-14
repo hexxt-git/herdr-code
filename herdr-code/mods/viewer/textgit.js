@@ -8,6 +8,7 @@ import { mkdir } from "fs/promises";
 import { parseBlame, parseLog, findConflicts, resolveConflict, changedLines, relTime, lineAt, ownLines } from "./gitparse.js";
 import { git, gitDo, fail, GitDiff, openCommit, LABEL } from "./gitkinds.js";
 import { chip, message, sep, look } from "./util.js";
+import { segmented } from "./motion.js";
 
 const I = name => `mods/hexxt-files/i/${name}.svg`;
 const ANNOTATION = 250;
@@ -237,13 +238,11 @@ export class FileGit {
     if (!this.repo) return [];
     const k = this.k, modes = [...MODES];
     if (this.conflicts.length || k.gitMode === "merge") modes.push(["merge", `Merge${this.conflicts.length ? ` ${this.conflicts.length}` : ""}`]);
-    return [h_flex().h(20).flex_none().items_center().gap(1)
-      .children(modes.map(([mode, label]) => h_flex().id(`git-mode-${mode}`).h_full().px(7).items_center().rounded(5).cursor_pointer()
-        .text_color(k.gitMode === mode ? t.foreground : mode === "merge" ? t.ansi1 : t.muted).when(k.gitMode === mode, el => el.bg(t.selected))
-        .hover(s => s.bg(t.hover).text_color(t.foreground))
-        .accessibility_label(`${label}${k.gitMode === mode ? ", current" : ""}`)
-        .on_click((_e, cx) => this.setMode(mode, cx))
-        .child(label))), sep(t)];
+    return [segmented(this, t, {
+      id: "git-mode", size: "bar", current: k.gitMode,
+      items: modes.map(([key, label]) => ({ key, label, color: key === "merge" ? t.ansi1 : undefined })),
+      onSelect: (mode, cx) => this.setMode(mode, cx),
+    }), sep(t)];
   }
 
   // Who last changed the cursor's line, and the file's changes with buttons to step through them.

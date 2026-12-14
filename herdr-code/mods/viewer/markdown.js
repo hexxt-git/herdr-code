@@ -15,7 +15,7 @@ import { exists } from "fs/promises";
 import { TextKind } from "./text.js";
 import { sep, message, look, menuPanel, menuRow, cacheFor, extOf, pref, setPref } from "./util.js";
 import { languageFor } from "./lang.js";
-import { Entrance, popIn } from "./motion.js";
+import { Entrance, popIn, segmented } from "./motion.js";
 import { parse, serialize, block, LIST, TEXTUAL, numberOf, toMarkdown } from "./mdblocks.js";
 import { copyText, imageSize, openPath } from "./sys.js";
 
@@ -1152,13 +1152,11 @@ export class MarkdownKind extends TextKind {
     const { left } = super.status(t);
     const words = (this.mode === "write" && this.doc ? this.blocks.map(b => b.text).join(" ") : this.state?.value() ?? "").match(/\S+/g)?.length ?? 0;
     left.splice(1, 1, div().child(`${words.toLocaleString()} words`));
-    const right = [h_flex().h(18).flex_none().items_center().gap(1)
-      .children([["write", "Write"], ["source", "Source"]].map(([mode, label]) => h_flex().id(`mode-${mode}`).h_full().px(7).items_center().rounded(4).cursor_pointer().text_size(11)
-        .text_color(this.mode === mode ? t.foreground : t.muted).when(this.mode === mode, el => el.bg(t.selected))
-        .hover(s => s.text_color(t.foreground))
-        .accessibility_label(`${label} mode${this.mode === mode ? ", current" : ""}`)
-        .on_click((_e, cx) => this.setMode(mode, cx))
-        .child(label)))];
+    const right = [segmented(this, t, {
+      id: "md-mode", size: "bar", current: this.mode,
+      items: [{ key: "write", label: "Write" }, { key: "source", label: "Source" }],
+      onSelect: (mode, cx) => this.setMode(mode, cx),
+    })];
     if (this.mode === "source") right.unshift(this.wrapToggle(t), sep(t));
     else right.unshift(div().id("md-outline-toggle").size(20).flex_none().rounded(6).flex().items_center().justify_center().cursor_pointer()
       .text_color(this.outline ? t.foreground : t.muted).when(this.outline, el => el.bg(t.selected)).hover(s => s.bg(t.hover).text_color(t.foreground))
