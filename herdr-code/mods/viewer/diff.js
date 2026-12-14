@@ -15,6 +15,9 @@ export { parseDiff };
 const PLAIN_ROWS = 120;
 const CHUNK = 200;
 const WIDEST = 200, NARROWEST = 80;
+// Below this pane width (px) side by side shows as unified, VS Code's breakpoint. Each side then holds about
+// 47 columns at 13px; without wrapping it still scrolls sideways to NARROWEST.
+const SPLIT_MIN_WIDTH = 900;
 const tint = (c, alpha) => `${c.slice(0, 7)}${alpha}`;
 const untab = s => s.replace(/\t/g, "    ");
 
@@ -273,8 +276,7 @@ export class DiffView {
   // rows can't hold handlers, so in longer diffs the stepped-to hunk's buttons go to the status bar.
   body(t, size) {
     const m = { ...this.metrics() };
-    // Too narrow for two NARROWEST columns, side by side shows as unified, as VS Code's diff does.
-    this.sideBySide = this.split && size.width >= 2 * (NARROWEST * m.cw + m.gutter + 24) + 1;
+    this.sideBySide = this.split && size.width >= SPLIT_MIN_WIDTH;
     const s = settings(), rows = this.shown();
     this.colorize(t);
     const plain = rows.length <= PLAIN_ROWS;
