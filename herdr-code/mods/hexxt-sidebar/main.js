@@ -4,7 +4,7 @@ import { agents, checking, keys, layout, machines, nextCommand, openOverlay, pro
 import { Entrance, fadeIn, below, above } from "./motion.js";
 import { SkyPainter } from "./skyview.js";
 import { SkyLayer } from "./sky-layer.js";
-import { AgentList, groupedBySpace } from "./agents.js";
+import { AgentList, groupedBySpace, AGENTS_BUILD } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList, repaintNewMarks, sharedMark } from "./spaces.js";
 import { ServerList } from "./servers.js";
@@ -32,7 +32,9 @@ export default class SheetSide extends View {
       this.scroll = ScrollHandle.new();
     } else if (this.part === "agents") {
       this.agents = new AgentList(cx, persist);
-      this.servers = new ServerList(cx);
+      this.agentsBuild = AGENTS_BUILD;
+    } else if (this.part === "servers") {
+      this.servers = new ServerList(cx, "servers");
     }
     if (this.part === "spaces" || this.part === "agents") this.spinners = new Spinners(cx);
   }
@@ -167,7 +169,6 @@ export default class SheetSide extends View {
         .child("Agents show up here once they report their status.")))
       .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(narrow ? 0 : 8).when(narrow, el => el.pt(8).gap(2))
         .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow, sharedMark)))
-      .when(Boolean(this.servers?.any()), el => el.child(this.servers.rows(t, narrow)))
       .when(narrow, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
         .child(div().id("sheet-agents-expand").text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Expand sidebar")
           .accessibility_label("Expand sidebar").on_click(toggleSidebar).child(svg("mods/hexxt-sidebar/chevrons-right.svg").size(14)))));
@@ -176,6 +177,10 @@ export default class SheetSide extends View {
   render(cx) {
     const t = theme();
     if (this.menu) return this.menu.render(t);
+    if (this.agents && this.agentsBuild !== AGENTS_BUILD) {
+      this.agents = new AgentList(cx, !checking());
+      this.agentsBuild = AGENTS_BUILD;
+    }
     spinnersFor(this.spinners ?? null);
     if (!checking()) repaintNewMarks(cx);
     // The tab row publishes the sidebar's size (hexxt-tabs); reading layout() would redraw the sidebar on
@@ -198,6 +203,7 @@ export default class SheetSide extends View {
       case "top": return this.withSky(cx, width, 0, fold(this.top(onSky, narrow, mac, width)));
       case "foot": return fold(this.footer(t, narrow));
       case "agents": return this.agents ? fold(this.agentList(t, narrow)) : div().size_full();
+      case "servers": return fold(this.servers?.rows(t, narrow) ?? div().size_full());
       default: return this.withSky(cx, width, topPx ?? 46,
         this.spaces ? fold(this.spaceList(onSky, narrow, mac, width)) : div().size_full());
     }

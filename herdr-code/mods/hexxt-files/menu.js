@@ -16,7 +16,7 @@ export function items(spec) {
     case "tree": {
       const file = !t.dir;
       return [
-        ...(file ? [["open", "file-symlink", "Open"], ["blame", "git-commit", "Blame", g && t.tracked], ["history", "history", "File history", g && t.tracked], "-"] : []),
+        ...(file ? [["open", "file-symlink", "Open"], ["blame", "git-commit", "Blame", g && t.tracked], ["history", "history", "File history", g && t.tracked], "-"] : [["open-folder", "folder-open", "Open in tab", !spec.on], "-"]),
         ["new-file", "file-plus", "New file…"],
         ["new-folder", "folder-plus", "New folder…"],
         ...(t.root ? [] : [["rename", "pencil", "Rename…"], ["duplicate", "copy", "Duplicate"], ["delete", "trash-2", "Delete", true, null, true]]),
@@ -33,6 +33,8 @@ export function items(spec) {
         ...(t.root ? ["-", ["refresh", "refresh-cw", "Refresh"], ["collapse", "list-collapse", "Collapse folders"]] : []),
       ];
     }
+    // Another mod's own rows (it can't import this file): the choice comes back in "files.request" too.
+    case "items": return spec.items ?? [];
     case "scm-file": {
       const staged = t.group === "staged", merge = t.group === "merge";
       return [

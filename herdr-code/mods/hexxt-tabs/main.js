@@ -450,15 +450,30 @@ export default class Tabs extends View {
   }
 
   // Herdr puts a new tab after the selected one; move any tab we haven't seen before to the end of its space.
-  sendNewTabsLast() {
+  // A move asked for right after the tab appears can be dropped (its space's layout is still being written),
+  // so a new tab counts as placed only once it is seen last; it is asked again for a few seconds.
+  sendNewTabsLast(cx) {
     const first = !this.seenTabs;
     this.seenTabs ??= new Set();
+    this.placing ??= new Map();
+    const now = Date.now();
     for (const s of spaces()) {
       s.tabs.forEach((tab, i) => {
         if (this.seenTabs.has(tab.id)) return;
-        this.seenTabs.add(tab.id);
-        if (!first && i < s.tabs.length - 1) run("tab.move", { id: tab.id, index: s.tabs.length });
+        const last = i === s.tabs.length - 1;
+        const since = this.placing.get(tab.id);
+        if (first || last || (since !== undefined && now - since > 3000)) {
+          this.seenTabs.add(tab.id);
+          this.placing.delete(tab.id);
+          return;
+        }
+        if (since === undefined) this.placing.set(tab.id, now);
+        run("tab.move", { id: tab.id, index: s.tabs.length });
       });
+    }
+    if (this.placing.size && !this.placingCheck) {
+      this.placingCheck = true;
+      cx.timer.after(300, cx => { this.placingCheck = false; cx.notify(); });
     }
   }
 
@@ -527,7 +542,7 @@ export default class Tabs extends View {
     spinnersFor(this.spinners ?? null);
     const space = spaces().find(p => p.active);
     const shown = space?.tabs ?? [];
-    this.sendNewTabsLast();
+    this.sendNewTabsLast(cx);
     const active = shown.findIndex(tab => tab.active);
     const selected = shown[active]?.id;
     const allPanes = panes();
@@ -701,7 +716,7 @@ export default class Tabs extends View {
         .when(hiddenRight.length > 0, el => el.child(fade("right"))))
       .when(hiddenRight.length > 0, el => el.child(more("right", hiddenRight)))
       .child(div().h(TAB_HEIGHT).self_end().flex_none().flex().items_center()
-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "hexxt-new-menu", kind: "popup", frame: "none", width: 250, height: 512, at: below(this.anchor, 250) }))))
+        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => run("tab.new"))))
       .child(div().flex_1())
       .child(h_flex().h(TAB_HEIGHT).self_end().flex_none().items_center().gap(2)
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "File system","mods/files/file.svg")))

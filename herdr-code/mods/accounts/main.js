@@ -1,4 +1,4 @@
-import { View, div, PathBuilder } from "gpui-kit";
+import { View, div, svg, PathBuilder } from "gpui-kit";
 import { panelGrip, panelTitle, isCollapsed, collapsedPanel, isWide, rows, panelFade } from "./grip.js";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, home, theme, window, settings, checking, notify } from "herdr";
@@ -42,9 +42,10 @@ export default class CcswapWatch extends View {
     this.refresh(cx);
   }
 
-  refresh(cx) {
+  refresh(cx, manual = false) {
     if (this.refreshing) return;
     this.refreshing = true;
+    if (manual) cx.notify();
     cx.spawn(async (cx) => {
       const before = `${this.raw}|${this.error}`;
       try {
@@ -60,7 +61,7 @@ export default class CcswapWatch extends View {
       } finally {
         this.refreshing = false;
       }
-      if (`${this.raw}|${this.error}` !== before) cx.notify();
+      if (manual || `${this.raw}|${this.error}` !== before) cx.notify();
     });
   }
 
@@ -229,7 +230,15 @@ export default class CcswapWatch extends View {
     }
 
     return v_flex().relative().size_full().px(12).pb(12)
-      .child(h_flex().h(32).flex_none().px(2).items_center().child(panelTitle("accounts", "Accounts", t)))
+      .child(h_flex().h(32).flex_none().px(2).items_center()
+        .child(panelTitle("accounts", "Accounts", t))
+        .child(div().flex_1())
+        .child(div().id("accounts-reload").size(22).flex().items_center().justify_center().rounded(6).cursor_pointer()
+          .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click((_e, cx) => this.refresh(cx, true))
+          .tooltip("Refresh")
+          .child(this.refreshing ? svg("mods/workspace-chrome/spinner.svg").size(12).spin(900) : svg("mods/hexxt-files/i/refresh-cw.svg").size(13))))
       .when(this.error, (el) => el.child(div().text_size(12).text_color(this.error.startsWith("Not set up") ? t.dim : t.blocked).child(this.error)))
       .when(!this.data && !this.error, (el) => el.child(div().text_size(12).text_color(t.dim).child("Loading…")))
       .child(v_flex().id("ccswap-list").flex_1().gap(14).pt(4).overflow_y_scrollbar().children(sections))

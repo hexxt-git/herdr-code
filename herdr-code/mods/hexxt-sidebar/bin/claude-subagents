@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+// Claude Code hook (SubagentStart, SubagentStop) for the sidebar's Agents list: records each subagent an agent
+// in a Herdr terminal runs, under .state/subagents/<terminal>/<agent id>.json, as
+// { id, title, type, meta, session, started, ended }. The title is the Agent tool's `description`, from the
+// subagent's meta.json beside the session transcript. Claude Code writes that file seconds after
+// SubagentStart, and the subagent waits for this hook, so the start only records its path (`meta`) and the
+// sidebar reads the title once it exists. Outside Herdr it does nothing.
+// A hook must never get in the way of a session: every failure is silent and it always exits 0.
+const fs = process.getBuiltinModule("node:fs");
+const path = process.getBuiltinModule("node:path");
+
+const terminal = process.env.HC_TERMINAL_ID;
+const DAY = 86400000;
+
+function readInput() {
+  try { return JSON.parse(fs.readFileSync(0, "utf8")); } catch { return null; }
+}
+
+function readJson(file) {
+  try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return null; }
+}
+
+function writeJson(file, value) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value));
+  fs.renameSync(tmp, file);
+}
+
+const metaPath = input => input.transcript_path
+  ? path.join(input.transcript_path.replace(/\.jsonl$/, ""), "subagents", `agent-${input.agent_id}.meta.json`)
+  : null;
+
+function prune(dir, now) {
+  for (const name of fs.readdirSync(dir)) {
+    const file = path.join(dir, name);
+    const entry = readJson(file);
+    if (!entry || now - (entry.ended ?? entry.started ?? 0) > DAY) fs.rmSync(file, { force: true });
+  }
+}
+
+function main() {
+  if (!terminal || !/^[A-Za-z0-9_-]+$/.test(terminal)) return;
+  const input = readInput();
+  if (!input || !/^[A-Za-z0-9_-]+$/.test(input.agent_id ?? "")) return;
+  const home = process.env.HOME;
+  const dir = path.join(home, ".config/herdr-app/mods/hexxt-sidebar/.state/subagents", terminal);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${input.agent_id}.json`);
+  const now = Date.now();
+  const old = readJson(file);
+  const meta = metaPath(input);
+  if (input.hook_event_name === "SubagentStart") {
+    prune(dir, now);
+    writeJson(file, {
+      id: input.agent_id,
+      title: old?.title ?? null,
+      type: input.agent_type ?? null,
+      meta,
+      session: input.session_id ?? null,
+      started: old?.started ?? now,
+      ended: null,
+    });
+  } else if (input.hook_event_name === "SubagentStop") {
+    writeJson(file, {
+      id: input.agent_id,
+      title: old?.title || (meta && readJson(meta)?.description) || null,
+      type: old?.type ?? input.agent_type ?? null,
+      meta: old?.meta ?? meta,
+      session: old?.session ?? input.session_id ?? null,
+      started: old?.started ?? now,
+      ended: now,
+    });
+  }
+}
+
+try { main(); } catch {}
+process.exit(0);

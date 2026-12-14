@@ -1,10 +1,11 @@
 // A one-line text prompt (rename a tab or a space), in the near-black card of the confirm dialog. Opened as a
 // frameless dialog with props { title, value?, hint?, label?, command: { name, args } }: Save runs the command
-// with `name` set to the text. Enter saves, Esc cancels.
+// with `name` set to the text. Or { share, args? }: Save sets shared `share` to { ...args, name, n }.
+// Enter saves, Esc cancels.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { Entrance, riseIn } from "./motion.js";
-import { run, props, closeOverlay, theme, settings } from "herdr";
+import { run, props, closeOverlay, theme, settings, setShared } from "herdr";
 
 const look = t => settings().dark
   ? { panel: "#050505", line: "#ffffff12", field: "#ffffff0f", fieldOn: "#ffffff12", chip: "#ffffff12", title: "#f5f5f5", text: "#e5e5e5", hint: "#6b6b6b", solid: "#f5f5f5", solidText: "#050505" }
@@ -28,7 +29,10 @@ export default class MyPrompt extends View {
     const p = props();
     const name = this.input.value().trim();
     closeOverlay(p.overlay);
-    if (name) run(p.command.name, { ...(p.command.args ?? {}), name });
+    if (!name) return;
+    // Mod commands carry no arguments: a mod can ask for the answer in shared state instead.
+    if (p.share) setShared(p.share, { ...(p.args ?? {}), name, n: Date.now() });
+    else run(p.command.name, { ...(p.command.args ?? {}), name });
   }
 
   render() {

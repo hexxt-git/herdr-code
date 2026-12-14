@@ -240,7 +240,7 @@
                 }
               },
               "size": {
-                "weight": 1.0882879495620728
+                "weight": 1.7051002979278564
               },
               "min": 90
             },
@@ -254,9 +254,23 @@
                 }
               },
               "size": {
-                "weight": 0.9117120504379272
+                "weight": 0.4555957019329071
               },
               "min": 90
+            },
+            {
+              "id": "servers",
+              "type": "block",
+              "content": {
+                "mod": "hexxt-sidebar",
+                "props": {
+                  "part": "servers"
+                }
+              },
+              "size": {
+                "weight": 0.4393044412136078
+              },
+              "min": 70
             }
           ],
           "divider": {
@@ -279,7 +293,7 @@
         }
       ],
       "size": {
-        "px": 278
+        "px": 310
       },
       "min": 44,
       "max": 480,
@@ -396,7 +410,7 @@
                             }
                           },
                           "size": {
-                            "weight": 2.9723775386810303
+                            "weight": 3.126136541366577
                           },
                           "min": 120,
                           "background": "background",
@@ -412,7 +426,7 @@
                             }
                           },
                           "size": {
-                            "weight": 1
+                            "weight": 1.0827434062957764
                           },
                           "min": 120,
                           "background": "background",
@@ -428,7 +442,7 @@
                             }
                           },
                           "size": {
-                            "weight": 1
+                            "weight": 0.7634967565536499
                           },
                           "min": 120,
                           "background": "background",

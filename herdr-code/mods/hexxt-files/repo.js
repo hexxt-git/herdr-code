@@ -164,7 +164,7 @@ const VIDEO = /\.(mp4|m4v|mov|qt|webm|mkv|avi|mpe?g|m2v|m2ts|mts|3gp|3g2|ogv|flv
 
 // Opens a file (or a view of it) in a viewer tab of the shown space, or of `terminal`'s space (which is then shown). An open tab for the same thing is
 // selected; otherwise the space's temporary tab is replaced (unless it has unsaved edits). `keep` makes
-// the tab permanent. `view` is a viewer view other than the file itself: "diff" (props.staged) or
+// the tab permanent. `dir` opens a folder (the viewer's list/grid). `view` is a viewer view other than the file itself: "diff" (props.staged) or
 // "commit" (props.commit). `goto` ({ line, col, len }) puts the cursor there.
 // Requests run one at a time; a request waiting behind a running one is replaced by a newer one.
 let running = null, waiting = null;
@@ -191,7 +191,7 @@ async function pump() {
   }
 }
 
-const sameView = (e, req) => e.path === req.path && (e.on ?? null) === (req.on ?? null)
+const sameView = (e, req) => e.path === req.path && (e.on ?? null) === (req.on ?? null) && Boolean(e.dir) === Boolean(req.dir)
   && (e.view ?? null) === (req.view ?? null) && (e.commit ?? null) === (req.props?.commit ?? null)
   && Boolean(e.staged) === Boolean(req.props?.staged);
 
@@ -226,13 +226,14 @@ async function openNow(req) {
   }
   const dirty = shared("viewer.dirty") ?? {};
   const old = keep ? null : mine.find(([, e]) => e.preview && (e.view || !dirty[e.path]));
+  const dir = Boolean(req.dir);
   const rel = root && path.startsWith(root + "/") ? path.slice(root.length + 1) : baseName(path);
-  const fileIcon = icon(rel, false, false);
-  const video = !on && !view && VIDEO.test(path);
-  const name = req.name ?? baseName(path);
+  const fileIcon = icon(dir ? baseName(path) : rel, dir, false);
+  const video = !on && !view && !dir && VIDEO.test(path);
+  const name = req.name ?? (baseName(path) || "/");
   const what = video
     ? ["--folder", root ?? dirName(path), "--argv", JSON.stringify([`${appHome()}/mods/viewer/herdr-video`, path])]
-    : ["--mod", "viewer", "--props", JSON.stringify({ path, on, root, view, goto, ...req.props })];
+    : ["--mod", "viewer", "--props", JSON.stringify({ path, on, root, view, goto, ...(dir ? { dir } : {}), ...req.props })];
   const r = await exec("herdr-app", ["do", "tab.new", "--space", space.id, "--name", name, ...what]);
   const made = JSON.parse(r.stdout || "{}");
   if (!made.tab) throw new Error(made.error || r.stderr.trim() || "Herdr didn't open the tab");
@@ -242,7 +243,7 @@ async function openNow(req) {
   const next = Object.fromEntries(Object.entries(shared("viewer.tabs") ?? {}).filter(([id]) => live.has(id) && id !== old?.[0]));
   next[made.tab] = {
     path, on, root, preview: !keep, icon: req.icon ?? fileIcon,
-    ...(view ? { view } : {}), ...(req.props?.commit ? { commit: req.props.commit } : {}), ...(req.props?.staged ? { staged: true } : {}),
+    ...(dir ? { dir } : {}), ...(view ? { view } : {}), ...(req.props?.commit ? { commit: req.props.commit } : {}), ...(req.props?.staged ? { staged: true } : {}),
   };
   setShared("viewer.tabs", next);
   if (old) run("tab.close", { id: old[0], confirmed: true });

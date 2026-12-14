@@ -96,7 +96,7 @@ function claim(what) {
   return true;
 }
 
-// hexxt-files.open:{"path","root","line","col","diff","terminal"} from bin/open, the `open` that Herdr terminals use.
+// hexxt-files.open:{"path","root","line","col","diff","dir","keep","terminal"} from bin/open, the `open` that Herdr terminals use.
 // Chained, because openFile drops a waiting request when a newer one arrives.
 let opening = Promise.resolve();
 function openRequest(json) {
@@ -109,7 +109,8 @@ function openRequest(json) {
     ? { view: "diff", props: { staged: false, untracked: false, rel: req.diff }, paneName: `${req.diff.split("/").join("  ›  ")}  ·  Unstaged` }
     : {};
   const terminal = typeof req.terminal === "string" ? req.terminal : null;
-  opening = opening.then(() => openFile({ path: req.path, root: req.root ?? null, keep: true, goto, terminal, ...diff }));
+  const dir = req.dir === true ? { dir: true } : {};
+  opening = opening.then(() => openFile({ path: req.path, root: req.root ?? null, keep: req.keep !== false, goto, terminal, ...dir, ...diff }));
 }
 
 class Panel {
@@ -469,6 +470,7 @@ class Panel {
     const folder = dir ? rel : dirName(rel);
     switch (action) {
       case "open": return this.open(abs, { keep: true }, cx);
+      case "open-folder": return this.open(abs, { keep: true, dir: true }, cx);
       case "new-file": case "new-folder": return this.beginEdit({ kind: action, dir: target.root ? "" : folder }, cx);
       case "rename": return this.beginEdit({ kind: "rename", dir: dirName(rel), rel, value: baseName(rel) }, cx);
       case "duplicate": return this.duplicate(rel, cx);
@@ -551,7 +553,7 @@ class Panel {
   duplicate(rel, cx) {
     const on = this.on ?? null;
     cx.spawn(async cx => {
-      const r = await sh(on, 'src="$1"; dir=$(dirname "$src"); base=$(basename "$src"); case "$base" in .*.*|*.*) stem="${base%.*}"; ext=".${base##*.}";; *) stem="$base"; ext="";; esac; [ -d "$src" ] && { stem="$base"; ext=""; }; n=""; i=1; while [ -e "$dir/$stem copy$n$ext" ]; do i=$((i+1)); n=" $i"; done; cp -Rp "$src" "$dir/$stem copy$n$ext"', under(this.root, rel));
+      const r = await sh(on, 'src="$1"; dir=$(dirname "$src"); base=$(basename "$src"); case "$base" in .*.*|[!.]*.*) stem="${base%.*}"; ext=".${base##*.}";; *) stem="$base"; ext="";; esac; [ -d "$src" ] && { stem="$base"; ext=""; }; n=""; i=1; while [ -e "$dir/$stem copy$n$ext" ]; do i=$((i+1)); n=" $i"; done; cp -Rp "$src" "$dir/$stem copy$n$ext"', under(this.root, rel));
       if (r.code !== 0) fail("Couldn't duplicate", r.stderr.trim());
       this.refreshNow(cx);
     });

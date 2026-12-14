@@ -1,13 +1,17 @@
 import { div, image, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrder, window, layoutOptions } from "herdr";
 import { railBadge } from "./spaces.js";
 import { spinner } from "./spinner.js";
+import { SubagentStore } from "./subagents.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
 const sections = { blocked: "Needs you", done: "Done", working: "Working", idle: "Idle" };
 export const groupedBySpace = () => shared("agents.sort") === "grouped";
+// New each time this source loads. Saving a mod file reloads it but stops the old build's tasks and timers
+// (the subagent watch, the panel reads); the view makes a fresh AgentList when it sees another build.
+export const AGENTS_BUILD = Symbol("agents");
 
 // Keep the same title rules as the shipped Agents list.
 const clean = s => (s ?? "").replace(/^(?:\[ [!.] \] |[✋⏳]\uFE0F?(?=\s)|(?!(?:\p{Emoji}\uFE0F|[#*]\u20E3))[^\p{L}\p{N}\p{Ps}\p{Pi}\p{Emoji_Presentation}])+/u, "").trim();
@@ -90,6 +94,7 @@ export class AgentList {
     try { this.changed = JSON.parse(localStorage.getItem("agents.changed") ?? "{}"); }
     catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
+    this.subagents = new SubagentStore(cx);
 
     if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
   }
@@ -166,8 +171,11 @@ export class AgentList {
     for (const a of list) {
       const status = a.status === "done" ? "idle" : a.status;
       const previous = this.changed[a.address];
-      if ((previous?.s ?? previous?.status) === status) continue;
-      this.changed[a.address] = { s: status, at: now };
+      const was = previous?.s ?? previous?.status;
+      if (was === status) continue;
+      // t: when the current turn began (idle to busy); a blocked stop inside a turn keeps it.
+      const busy = s => s === "working" || s === "blocked";
+      this.changed[a.address] = { s: status, at: now, t: busy(status) && !busy(was) ? now : previous?.t ?? now };
       dirty = true;
     }
     if (!dirty) return;
@@ -186,7 +194,8 @@ export class AgentList {
     if (this.persist) localStorage.setItem("agents.changed", JSON.stringify(this.changed));
   }
 
-  row(t, a, { label, detail }, members, now, byPriority, folded, forced) {
+  // block: the row heads a block with its helpers and subagents, which takes the hover and focus colours.
+  row(t, a, { label, detail }, members, now, byPriority, folded, forced, block = false) {
     const toggle = (_e, cx) => {
       cx.stop_propagation();
       saveHelperChoices({ ...helperChoices(), [a.address]: !folded });
@@ -199,8 +208,8 @@ export class AgentList {
     const title = full ? a.space_name || label : detail ?? (/^\d+$/.test(label) ? a.program?.name || label : label);
     const helperStatus = members.reduce((top, kid) => urgency(kid.status) > urgency(top) ? kid.status : top, null);
     return h_flex().id(`agent-${a.address}`).h(30).px(8).gap(7).rounded(7).flex_none().items_center()
-      .when(a.focused, el => el.bg(t.selected))
-      .hover(s => s.bg(t.hover)).cursor_pointer()
+      .when(!block && a.focused, el => el.bg(t.selected))
+      .when(!block, el => el.hover(s => s.bg(t.hover))).cursor_pointer()
       .tooltip([a.space_name, detail, machine].filter(Boolean).join(" · "))
       .on_hover((over, cx) => {
         if (over) this.hovered = a.address;
@@ -237,13 +246,29 @@ export class AgentList {
   subRow(t, parent, { terminal: k, status, lines }, shown, listed, byPriority) {
     const pic = appIcon(k.program, 14, t);
     return h_flex().id(`helper-${parent}-${k.address}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
-      .when(k.address === shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+      .when(k.address === shown, el => el.bg(t.selected)).cursor_pointer()
       .on_click(() => run(listed.has(k.address) ? "pane.focus" : "terminal.peek", { terminal: k.address }))
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().min_w(0).truncate().text_color(k.address === shown ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .child(mark(t, status, byPriority));
+  }
+
+  // A Claude Code subagent: its title (the Agent tool's description), a spinner while it runs.
+  subagentRow(t, parent, { sub: s, status, lines }, byPriority, now) {
+    const ran = Math.max(0, Math.round(((s.ended ?? now) - s.started) / 1000));
+    const took = ran < 60 ? `${ran}s` : age(ran * 1000);
+    return h_flex().id(`subagent-${parent.address}-${s.id}`).h(26).pl(28).pr(8).rounded(7).flex_none().items_center()
+      .cursor_pointer()
+      .tooltip([s.type, s.ended ? `took ${took}` : `running ${took}`].filter(Boolean).join(" · "))
+      .on_click(() => run("pane.focus", { pane: parent.pane }))
+      .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+        .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
+        .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))
+      .when(Boolean(parent.program?.icon), el => el.child(div().mr(8).flex_none().opacity(s.running ? 1 : 0.6).child(appIcon(parent.program, 14, t))))
+      .child(div().flex_1().min_w(0).truncate().text_color(s.running ? t.foreground : t.muted).child(s.title || s.type || "Subagent"))
       .child(mark(t, status, byPriority));
   }
 
@@ -281,6 +306,14 @@ export class AgentList {
       .reduce((top, next) => urgency(next) > urgency(top) ? next : top, null);
     const now = Date.now();
     this.track(list, now);
+    // An agent's helper terminals, then its Claude Code subagents, drawn as one tree.
+    const childrenOf = a => {
+      const record = this.changed[a.address];
+      const subs = this.subagents.of(a, record?.t ?? record?.at ?? now, now);
+      let kids = helpers.get(a.address);
+      if (subs.length && kids.length) kids = kids.map(k => ({ ...k, lines: [k.lines[0] === "└" ? "├" : k.lines[0] === "" ? "│" : k.lines[0], ...k.lines.slice(1)] }));
+      return { kids, subs: subs.map((s, i) => ({ sub: s, status: s.running ? "working" : "idle", lines: [i === subs.length - 1 ? "└" : "├"] })) };
+    };
     const top = list.filter(a => rail || a.pinned || !nested.has(a.address)).map(a => ({ agent: a, state: status(a) }));
     const byPriority = !groupedBySpace();
     if (byPriority) top.sort((a, b) => urgency(b.state) - urgency(a.state)
@@ -331,12 +364,18 @@ export class AgentList {
         .when(!open || idle, el => el.child(svg(`mods/workspace-chrome/chevron-${open ? "down" : "right"}.svg`).size(13).text_color(t.dim)));
       const choices = helperChoices();
       return [header, ...(open ? members.flatMap(({ agent: a }) => {
-        const kids = helpers.get(a.address);
+        const { kids, subs } = childrenOf(a);
         const forced = kids.some(k => k.status === "blocked");
         // Until the person chooses, the layout's option decides; a helper that needs you always shows.
         const folded = (choices[a.address] ?? layoutOptions().helpers === "folded") && !forced;
-        return [this.row(t, a, titles.get(a.address), kids, now, byPriority, folded, forced),
-          ...(folded ? [] : kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)))];
+        const children = folded ? [] : [...kids.map(k => this.subRow(t, a.address, k, shown, listed, byPriority)),
+          ...subs.map(s => this.subagentRow(t, a, s, byPriority, now))];
+        const head = this.row(t, a, titles.get(a.address), [...kids, ...subs], now, byPriority, folded, forced, children.length > 0);
+        if (!children.length) return [head];
+        // The agent and what it runs read as one block: hovering any of it lights all of it.
+        return [v_flex().id(`agent-block-${a.address}`).flex_none().rounded(7)
+          .when(a.focused, el => el.bg(t.selected)).hover(st => st.bg(a.focused ? t.selected : t.hover))
+          .child(head).children(children)];
       }) : [])];
     });
   }

@@ -20,14 +20,15 @@ import { DiffKind } from "./diff.js";
 import { OfficeKind } from "./office.js";
 import { GitDiffKind, CommitKind } from "./gitkinds.js";
 import { PrKind } from "./prkind.js";
+import { FolderKind } from "./folder.js";
 
 const KINDS = {
   text: TextKind, markdown: MarkdownKind, image: ImageKind, pdf: PdfKind, csv: CsvKind, audio: AudioKind, video: VideoKind,
   tree: TreeKind, sqlite: SqliteKind, archive: ArchiveKind, font: FontKind, hex: HexKind, diff: DiffKind, office: OfficeKind,
-  gitdiff: GitDiffKind, commit: CommitKind, pr: PrKind,
+  gitdiff: GitDiffKind, commit: CommitKind, pr: PrKind, folder: FolderKind,
 };
-// Props { view: "diff" | "commit" | "pr" } show a Git or GitHub view rather than the file.
-const firstKind = p => p.view === "diff" ? "gitdiff" : p.view === "commit" ? "commit" : p.view === "pr" ? "pr" : kindOf(p.path);
+// Props { view: "diff" | "commit" | "pr" } show a Git or GitHub view rather than the file; { dir: true } a folder.
+const firstKind = p => p.dir ? "folder" : p.view === "diff" ? "gitdiff" : p.view === "commit" ? "commit" : p.view === "pr" ? "pr" : kindOf(p.path);
 // New each time this source loads. A reload keeps the view but stops its tasks and timers,
 // so a copy that sees a different build restarts what it was doing.
 const BUILD = Symbol("build");
@@ -99,9 +100,9 @@ export default class Viewer extends View {
   }
 
   // A picture file Herdr hasn't shown before paints only on a later frame, with nothing to say when:
-  // 10–20 s later for a newly written one. The view redraws for the next 30 s.
-  pictureAdded() {
-    this.redraws = Math.max(this.redraws ?? 0, 120);
+  // 10–20 s later for a newly written one. The view redraws for the next 30 s, or `ticks` × 250 ms.
+  pictureAdded(ticks = 120) {
+    this.redraws = Math.max(this.redraws ?? 0, ticks);
   }
 
   listen(cx) {
@@ -159,11 +160,18 @@ export default class Viewer extends View {
   // Shows another file in this same tab (the next image in its folder, say), keeping the tab's
   // name, the pane's path and the Files panel's record of the tab in step.
   showFile(path, cx) {
-    const old = this.path, tabs = shared("viewer.tabs") ?? {};
-    const tabId = Object.keys(tabs).find(id => tabs[id].path === old);
+    this.retarget(path);
+    this.switchKind(kindOf(path), cx);
+  }
+
+  // Points this tab at another path (`extra` joins its viewer.tabs record). The shown tab wins when two
+  // tabs have the same path: that is the one being used.
+  retarget(path, extra = {}) {
+    const old = this.path, tabs = shared("viewer.tabs") ?? {}, shownTab = focused()?.tab;
+    const tabId = tabs[shownTab]?.path === old ? shownTab : Object.keys(tabs).find(id => tabs[id].path === old);
     this.path = path;
     if (tabId) {
-      setShared("viewer.tabs", { ...tabs, [tabId]: { ...tabs[tabId], path } });
+      setShared("viewer.tabs", { ...tabs, [tabId]: { ...tabs[tabId], path, ...extra } });
       run("tab.rename", { id: tabId, name: baseName(path) });
       const pane = panes().find(p => p.mod === "viewer" && p.tab === tabId);
       const root = tabs[tabId].root;
@@ -173,7 +181,6 @@ export default class Viewer extends View {
       run("tab.rename", { id: this.own.tab, name: baseName(path) });
       run("pane.rename", { pane: this.own.pane, name: baseName(path) });
     }
-    this.switchKind(kindOf(path), cx);
   }
 
   async close() {

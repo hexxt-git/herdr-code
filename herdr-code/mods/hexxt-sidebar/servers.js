@@ -1,5 +1,5 @@
-// Servers: programs in Herdr terminals that listen on a TCP port, shown under the
-// agents list with their project's logo. Click a row to go to its terminal, the
+// Servers: programs in Herdr terminals that listen on a TCP port, shown in their own
+// sidebar block under the agents list with their project's logo. Click a row to go to its terminal, the
 // arrow to open it in the browser.
 //
 // How a server is found, every few seconds while the window shows:
@@ -46,7 +46,9 @@ function lsofFields(text) {
 }
 
 export class ServerList {
-  constructor(cx) {
+  // block: the layout block showing this list, hidden while there's nothing to list.
+  constructor(cx, block) {
+    this.block = block;
     this.list = [];      // [{ key, terminal, pid, tool, ports, cwd }]
     this.containers = []; // allContainers() of `docker ps`
     this.rootPid = {};   // terminal address -> its process id
@@ -76,6 +78,10 @@ export class ServerList {
         this.list = next;
         this.containers = boxes;
         cx.notify();
+      }
+      if (this.block && this.any() !== this.blockShown) {
+        this.blockShown = this.any();
+        run(this.blockShown ? "layout.show" : "layout.hide", { id: this.block });
       }
       this.busy = false;
     });
@@ -310,7 +316,7 @@ export class ServerList {
     const view = this.shown();
     const items = view === "containers" ? this.containerItems(t, narrow, this.containers)
       : [...this.serverItems(t, narrow), ...this.containerItems(t, narrow, this.dockerServers())];
-    return v_flex().flex_none().max_h(narrow ? 200 : 240).border_t(1).border_color(t.border).pt(4)
+    return v_flex().size_full().min_h(0).pt(4)
       .when(!narrow, (el) => el.child(this.header(t, view)))
       .child(v_flex().id("sheet-servers").flex_1().min_h(0).px(narrow ? 0 : 8).pb(6).gap(2).overflow_y_scrollbar().mode("hover").children(items));
   }
