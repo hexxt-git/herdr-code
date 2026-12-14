@@ -21,6 +21,37 @@ const SPLIT_MIN_WIDTH = 900;
 const tint = (c, alpha) => `${c.slice(0, 7)}${alpha}`;
 const untab = s => s.replace(/\t/g, "    ");
 
+// [start, end) offsets of each visual line when `text` is wrapped to `cols` columns: after the last
+// space that keeps at least half a line, else mid-word. Rows are sized from this, so drawing must use it too.
+const breaks = (text, cols) => {
+  const out = [];
+  let at = 0;
+  while (text.length - at > cols) {
+    let end = at + cols;
+    const space = text.lastIndexOf(" ", end - 1);
+    if (space >= at + (cols >> 1)) end = space + 1;
+    out.push([at, end]);
+    at = end;
+  }
+  out.push([at, text.length]);
+  return out;
+};
+
+// Text columns in a side `w` px wide, one spare so a font a little wider than 0.6em still fits.
+const colsFor = (w, m) => Math.max(8, Math.floor((w - m.gutter - 12) / m.cw) - 1);
+
+// The parts of `segs` between offsets a and b.
+const cut = (segs, a, b) => {
+  const out = [];
+  let at = 0;
+  for (const g of segs) {
+    const end = at + g.text.length;
+    if (end > a && at < b) out.push({ ...g, text: g.text.slice(Math.max(0, a - at), Math.min(g.text.length, b - at)) });
+    at = end;
+  }
+  return out;
+};
+
 // Draws parsed rows. `actions(hunk)` gives a hunk's buttons: [{ id, label, run(cx) }].
 // Long lines wrap by default; with wrapping off the diff scrolls sideways instead.
 // `scroll` (a ScrollHandle made by the owner) lets step() bring the next or previous hunk into view.
@@ -50,6 +81,7 @@ export class DiffView {
     this.wrap = wrap;
     this.scroll = scroll;
     this.flat = null;
+    this.wraps = new Map();
     this.pairs = new Map();
     this.hunkAt = -1;
     // Everything that walks the whole diff happens here, when it loads: a render that walks a big
@@ -122,9 +154,9 @@ export class DiffView {
     return this.colored.get(s);
   }
 
-  // A line's coloured pieces, with `range` (UTF-16 offsets) given a background.
-  pieces(t, s, range, bg) {
-    const parts = this.colorsOf(t, s) ?? [{ text: s.text, color: null }];
+  // A line's coloured pieces ({ text, color, marked }, tabs expanded), with `range` (UTF-16 offsets) marked.
+  segments(t, s, range) {
+    const parts = s.text.length > 2000 ? [{ text: s.text, color: null }] : this.colorsOf(t, s) ?? [{ text: s.text, color: null }];
     const out = [];
     let at = 0;
     for (const p of parts) {
@@ -132,12 +164,26 @@ export class DiffView {
       const cuts = range ? [at, ...[range[0], range[1]].filter(c => c > at && c < end), end] : [at, end];
       for (let i = 0; i < cuts.length - 1; i++) {
         const piece = p.text.slice(cuts[i] - at, cuts[i + 1] - at);
-        const marked = range && cuts[i] >= range[0] && cuts[i + 1] <= range[1];
-        out.push(div().flex_none().text_color(p.color ?? t.foreground).when(marked, el => el.bg(bg)).child(untab(piece)));
+        const marked = Boolean(range) && cuts[i] >= range[0] && cuts[i + 1] <= range[1];
+        out.push({ text: untab(piece), color: p.color, marked });
       }
       at = end;
     }
     return out;
+  }
+
+  // A line's visual lines at `cols` columns, kept until the width changes.
+  wrapOf(s, cols) {
+    let w = this.wraps.get(s);
+    if (w?.cols !== cols) this.wraps.set(s, w = { cols, at: breaks(untab(s.text), cols) });
+    return w.at;
+  }
+
+  // How many visual lines a row takes.
+  lineCount(r, cols) {
+    if (!this.wrapping || r.file || r.hunk !== undefined) return 1;
+    if (r.one) return this.wrapOf(r.one, cols.one).length;
+    return Math.max(r.a ? this.wrapOf(r.a, cols.half).length : 1, r.b ? this.wrapOf(r.b, cols.half).length : 1);
   }
 
   shown() {
@@ -162,23 +208,21 @@ export class DiffView {
   }
 
   // A line's text with the changed part marked, when its counterpart shares a start or an end.
-  // A wrapped line too long for its column is drawn plain: marked pieces can't flow across lines.
-  text(t, s, other, cols) {
-    const plain = untab(s.text) || " ";
-    // Pieces can't flow onto a second line, so a line that has to wrap is drawn as plain text.
-    if (s.text.length > 2000 || (this.wrapping && plain.length > cols)) {
-      return div().flex_1().min_w(0).pr(12).text_color(t.foreground)
-        .when(!this.wrapping, el => el.whitespace_nowrap()).child(this.wrapping ? plain : plain.slice(0, 1000));
-    }
+  // Wrapping breaks it into visual lines of `cols` columns, each one row high.
+  text(t, s, other, cols, m) {
+    if (!s.text) return div().flex_1().h(m.row);
     let range = null;
-    if (other && s.kind !== "ctx") {
+    if (other && s.kind !== "ctx" && s.text.length <= 2000) {
       const change = s.kind === "del" ? innerChange(s.text, other.text) : innerChange(other.text, s.text);
       range = change && (s.kind === "del" ? change.a : change.b);
       if (range && range[1] <= range[0]) range = null;
     }
-    if (!s.text) return div().flex_1().child(" ");
-    return h_flex().flex_1().min_w(0).pr(12).whitespace_nowrap()
-      .children(this.pieces(t, s, range, tint(s.kind === "del" ? t.ansi1 : t.ansi2, "48")));
+    const segs = this.segments(t, s, range);
+    const bg = tint(s.kind === "del" ? t.ansi1 : t.ansi2, "48");
+    const draw = list => list.map(g => div().flex_none().text_color(g.color ?? t.foreground).when(g.marked, el => el.bg(bg)).child(g.text));
+    const line = list => h_flex().h(m.row).flex_none().items_center().whitespace_nowrap().children(draw(list));
+    if (!this.wrapping) return line(s.text.length > 2000 ? cut(segs, 0, 1000) : segs).flex_1().min_w(0).pr(12).overflow_hidden();
+    return v_flex().flex_1().min_w(0).overflow_hidden().children(this.wrapOf(s, cols).map(([a, b]) => line(cut(segs, a, b))));
   }
 
   anchor(s) {
@@ -204,12 +248,12 @@ export class DiffView {
     if (s) this.review.onLine(this.anchor(s), cx);
   }
 
-  gutter(t, s, live) {
+  gutter(t, s, live, m) {
     const rv = this.review;
-    if (!rv || !s) return div().w(44).flex_none().pr(8).text_right().text_color(t.dim).child(s ? String(s.n) : "");
+    if (!rv || !s) return h_flex().w(44).h(m.row).flex_none().pr(8).justify_end().items_center().text_color(t.dim).child(s ? String(s.n) : "");
     const a = this.anchor(s), mark = rv.mark(a.key);
     const tone = mark === "pending" ? t.ansi3 : mark === "resolved" ? t.dim : t.accent;
-    return h_flex().id(`ln-${a.key}`).w(44).flex_none().pr(8).gap(3).justify_end().items_center().text_color(mark ? tone : t.dim)
+    return h_flex().id(`ln-${a.key}`).w(44).h(m.row).flex_none().pr(8).gap(3).justify_end().items_center().text_color(mark ? tone : t.dim)
       .when(live, el => el.cursor_pointer().hover(st => st.text_color(t.foreground)).tooltip("Comment on this line")
         .on_click((_e, cx) => { cx.stop_propagation(); rv.onLine(a, cx); }))
       .when(Boolean(mark), el => el.child(svg("mods/hexxt-files/i/message-square.svg").size(10).flex_none()))
@@ -218,15 +262,14 @@ export class DiffView {
 
   side(t, s, w, other, m, live = false) {
     const bg = s?.kind === "del" ? t.ansi1 : s?.kind === "add" ? t.ansi2 : null;
-    const cols = Math.max(8, Math.floor((w - m.gutter - 12) / m.cw));
     const picked = this.review?.selected && s && this.anchor(s).key === this.review.selected;
-    return h_flex().w(w).flex_none().self_stretch().items_start().py(Math.floor((m.row - m.size * 1.25) / 2)).overflow_hidden()
+    return h_flex().w(w).flex_none().self_stretch().items_start().overflow_hidden()
       .when(Boolean(bg), el => el.bg(tint(bg, "1c")))
       .when(!s, el => el.bg(tint(t.foreground, "05")))
       .when(Boolean(picked), el => el.bg(tint(t.accent, "30")))
-      .child(this.gutter(t, s, live))
-      .child(div().w(14).flex_none().text_color(bg ?? t.dim).child(s?.kind === "del" ? "−" : s?.kind === "add" ? "+" : ""))
-      .child(s ? this.text(t, s, other, cols).text_color(t.foreground) : div().flex_1());
+      .child(this.gutter(t, s, live, m))
+      .child(h_flex().w(14).h(m.row).flex_none().items_center().text_color(bg ?? t.dim).child(s?.kind === "del" ? "−" : s?.kind === "add" ? "+" : ""))
+      .child(s ? this.text(t, s, other, colsFor(w, m), m) : div().flex_1());
   }
 
   hunkRow(t, r, live, m, width) {
@@ -242,8 +285,8 @@ export class DiffView {
 
   row(t, r, width, live, m) {
     const half = Math.floor((width - 1) / 2);
-    // Rows keep at least the line height; a wrapped line makes its row taller.
-    const line = el => this.wrapping ? el.min_h(m.row) : el.h(m.row);
+    // A wrapped line makes its row a whole number of lines taller.
+    const line = el => this.wrapping ? el.items_start() : el.h(m.row);
     if (r.file) return h_flex().h(m.head).w(width).flex_none().px(12).gap(10).items_center().bg(t.raised)
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(r.file.name || "(unnamed)"))
       .child(div().text_color(t.ansi2).child(`+${r.file.adds}`))
@@ -283,19 +326,20 @@ export class DiffView {
     // Herdr takes at most 10,000 per-row heights: past that, headers get the line height and one size fits all.
     const sized = rows.length <= 10000;
     m.head = sized ? m.row + 4 : m.row;
-    const wrap = this.wrap && plain;
-    // Virtual-list rows have fixed heights, so long diffs don't wrap whatever the setting says.
-    this.wrapping = wrap;
+    const wrap = this.wrap;
+    // Past Herdr's per-row height limit every row is one line high: lines are cut at the edge instead.
+    this.wrapping = wrap && sized;
     const columns = this.sideBySide ? 2 : 1;
     // Each column fits the pane unless most lines need more, and is never cut below NARROWEST.
     const fit = Math.floor((size.width / columns - m.gutter - 24) / m.cw);
     const cols = Math.min(this.longest(), Math.max(fit, NARROWEST));
-    const width = wrap ? size.width : Math.max(size.width, columns * (cols * m.cw + m.gutter + 24) + columns - 1);
+    const width = wrap ? Math.floor(size.width) : Math.max(size.width, columns * (cols * m.cw + m.gutter + 24) + columns - 1);
+    const wrapCols = { one: colsFor(width, m), half: colsFor(Math.floor((width - 1) / 2), m) };
     const frame = div().relative().size_full().font_family(s.font_family).text_size(m.size);
     const list = plain
       ? v_flex().id("diff-rows").size_full().overflow_y_scroll().when(Boolean(this.scroll), el => el.track_scroll(this.scroll))
         .children(rows.map(r => this.row(t, r, width, true, m)))
-      : v_virtual_list("diff-rows", rows.length, sized ? this.heights(rows, m) : m.row, i => String(i),
+      : v_virtual_list("diff-rows", rows.length, sized ? this.heights(rows, m, wrapCols) : m.row, i => String(i),
         range => rows.slice(range.start, range.end).map(r => this.row(t, r, width, false, m)))
         .when(Boolean(this.vscroll), el => el.track_scroll(this.vscroll))
         .when(Boolean(this.review), el => el.on_item_click((key, cx) => this.pickRow(rows[Number(key)], width, cx)))
@@ -309,11 +353,11 @@ export class DiffView {
   }
 
   // Per-row heights for the virtual list, worked out once per layout rather than on every render.
-  heights(rows, m) {
-    const c = this.heightCache;
-    if (c?.rows === rows && c.row === m.row && c.head === m.head) return c.sizes;
-    const sizes = rows.map(r => r.file || r.hunk !== undefined ? m.head : m.row);
-    this.heightCache = { rows, row: m.row, head: m.head, sizes };
+  heights(rows, m, cols) {
+    const c = this.heightCache, key = `${m.row}|${m.head}|${this.wrapping}|${cols.one}|${cols.half}`;
+    if (c?.rows === rows && c.key === key) return c.sizes;
+    const sizes = rows.map(r => r.file || r.hunk !== undefined ? m.head : m.row * this.lineCount(r, cols));
+    this.heightCache = { rows, key, sizes };
     return sizes;
   }
 
