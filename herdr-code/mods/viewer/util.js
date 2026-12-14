@@ -168,7 +168,7 @@ export function message(t, title, detail) {
 
 export const sep = t => div().w(1).h(12).flex_none().bg(t.border);
 
-// The look of the personal menus (my-menu, the hidden-tabs menu): near-black panel, hairline
+// The look of the personal menus (hexxt-menu, the hidden-tabs menu): near-black panel, hairline
 // border, 31px rows. Light appearances take the theme's own colours instead.
 export function look(t) {
   return settings().dark

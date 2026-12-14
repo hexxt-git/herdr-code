@@ -1,0 +1,25 @@
+{
+  "place": "none",
+  "link_handlers": [{ "kind": "file", "pattern": "." }],
+  "cloned_from": {
+    "name": "files",
+    "version": "0.1.21"
+  },
+  "palette": [
+    { "title": "Go to file", "command": "mod.open", "args": { "name": "hexxt-files" }, "group": "Files", "words": "quick open find file" },
+    { "title": "Search in files", "command": "hexxt-tabs.search", "group": "Files", "words": "find grep ripgrep project" },
+    { "title": "Search code (fuzzy)", "command": "hexxt-files.code", "group": "Files", "words": "find grep lines symbol" },
+    { "title": "Files", "command": "hexxt-tabs.explorer", "group": "Files", "words": "explorer tree" },
+    { "title": "Changes", "command": "hexxt-tabs.scm", "group": "Git", "words": "source control commit stage scm" },
+    { "title": "Pull requests", "command": "hexxt-tabs.prs", "group": "Git", "words": "prs github review" },    { "title": "Stage all changes", "command": "hexxt-files.act:stage-all", "group": "Git", "words": "add" },
+    { "title": "Switch branch", "command": "hexxt-files.branches", "group": "Git", "words": "checkout branch create" },
+    { "title": "Fetch", "command": "hexxt-files.act:fetch", "group": "Git", "words": "remote" },
+    { "title": "Pull", "command": "hexxt-files.act:pull", "group": "Git", "words": "remote update" },
+    { "title": "Push", "command": "hexxt-files.act:push", "group": "Git", "words": "remote publish" },
+    { "title": "Stash all changes", "command": "hexxt-files.act:stash", "group": "Git", "words": "save shelve" },
+    { "title": "Pop latest stash", "command": "hexxt-files.act:stash-pop", "group": "Git", "words": "unstash apply" },
+    { "title": "Undo last commit", "command": "hexxt-files.act:undo-commit", "group": "Git", "words": "reset soft" },
+    { "title": "Graph: all branches", "command": "hexxt-files.act:graph-all", "group": "Git", "words": "log history tree" },
+    { "title": "Graph: current branch", "command": "hexxt-files.act:graph-current", "group": "Git", "words": "log history tree" }
+  ]
+}

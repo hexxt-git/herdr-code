@@ -9,7 +9,7 @@ import { parseBlame, parseLog, findConflicts, resolveConflict, changedLines, rel
 import { git, gitDo, fail, GitDiff, openCommit, LABEL } from "./gitkinds.js";
 import { chip, message, sep, look } from "./util.js";
 
-const I = name => `mods/files-grip/i/${name}.svg`;
+const I = name => `mods/hexxt-files/i/${name}.svg`;
 const ANNOTATION = 250;
 const LIVE_BLAME_LINES = 4000;
 

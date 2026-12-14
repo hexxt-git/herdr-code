@@ -17,8 +17,8 @@
     "cmd-shift-l": "layout.switch",
     "cmd-n": "space.new",
     "cmd-p": "mod.open:picker",
-    "cmd-shift-p": "mod.open:my-palette",
-    "cmd-,": "mod.open:my-settings",
+    "cmd-shift-p": "mod.open:hexxt-palette",
+    "cmd-,": "mod.open:hexxt-settings",
     "cmd-d": "pane.split:right",
     "cmd-shift-d": "pane.split:down",
     "cmd-shift-w": "pane.close",
@@ -73,16 +73,16 @@
     "cmd-backspace": "send:\u0015"
   },
   "layout:herdr-code": {
-    "cmd-w": "logo-tabs.close",
-    "cmd-b": "logo-tabs.sidebar",
-    "cmd-p": "mod.open:files-grip",
-    "cmd-k": "mod.open:my-picker",
-    "cmd-shift-e": "logo-tabs.explorer",
-    "cmd-shift-f": "logo-tabs.search",
-    "ctrl-alt-f": "files-grip.code",
-    "ctrl-shift-g": "logo-tabs.scm",
-    "f2": "logo-tabs.rename",
-    "shift-f2": "logo-tabs.rename-space"
+    "cmd-w": "hexxt-tabs.close",
+    "cmd-b": "hexxt-tabs.sidebar",
+    "cmd-p": "mod.open:hexxt-files",
+    "cmd-k": "mod.open:hexxt-picker",
+    "cmd-shift-e": "hexxt-tabs.explorer",
+    "cmd-shift-f": "hexxt-tabs.search",
+    "ctrl-alt-f": "hexxt-files.code",
+    "ctrl-shift-g": "hexxt-tabs.scm",
+    "f2": "hexxt-tabs.rename",
+    "shift-f2": "hexxt-tabs.rename-space"
   },
   "mod:viewer": {
     "cmd-s": "viewer.save",

@@ -20,7 +20,7 @@ export function panelGrip(host, id, t) {
   const dot = () => div().size(3).rounded(2).bg(source ? t.foreground : t.muted);
   const row = () => h_flex().gap(3).child(dot()).child(dot()).child(dot());
   return div().id(`panel-drag-${id}`).absolute().inset_0()
-    // logo-tabs needs real heights to fold a panel without resizing the ones below it. A setShared redraws
+    // hexxt-tabs needs real heights to fold a panel without resizing the ones below it. A setShared redraws
     // every mod, so a height goes out only once it has held still (not on each frame of a fold or a drag).
     .on_size_change((size, cx) => {
       const zoom = settings().zoom, px = Math.round(size.height / zoom), width = Math.round(size.width / zoom);
@@ -68,7 +68,7 @@ export function panelGrip(host, id, t) {
 }
 
 // Folded panels, by panel id, in shared "panels.collapsed". The tab row shrinks a folded panel's block to
-// COLLAPSED_HEIGHT (keep it in step with logo-tabs); the panel draws only its title line.
+// COLLAPSED_HEIGHT (keep it in step with hexxt-tabs); the panel draws only its title line.
 export const COLLAPSED_HEIGHT = 34;
 // Past this width (points, measured by panelGrip into host.panelWidth) a panel switches to its wide layout.
 export const WIDE = 560;
@@ -95,7 +95,7 @@ export function panelTitle(id, name, t) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((_e, cx) => { toggleCollapsed(id); cx.notify(); })
     .child(name)
-    .child(svg(`mods/files-grip/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim));
+    .child(svg(`mods/hexxt-files/chevron-${folded ? "right" : "down"}.svg`).size(11).text_color(t.dim));
 }
 
 

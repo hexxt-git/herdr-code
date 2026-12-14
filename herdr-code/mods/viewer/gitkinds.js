@@ -13,7 +13,7 @@ import { stat, copyText } from "./sys.js";
 const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "diff.autoRefreshIndex=false"];
 export const git = (root, on, args, timeout) => exec("git", [...READ, ...args], { cwd: root, on, timeout });
 
-// The Files panel's per-repository write queue (files-grip/repo.js `queued`; same global, same entry shape:
+// The Files panel's per-repository write queue (hexxt-files/repo.js `queued`; same global, same entry shape:
 // change both together). One write at a time, and a stopped one is waited for only until its deadline.
 const queues = globalThis[Symbol.for("herdr.gitQueue.v2")] ??= new Map();
 export async function gitDo(root, on, args, timeout = 60000) {
@@ -67,7 +67,7 @@ export async function openGitTab({ path, on, root, view, props, name, paneName, 
 export function openCommit({ root, on, sha, path = null, short, subject }) {
   const name = short ?? sha.slice(0, 7);
   return openGitTab({ path: `${root}/${path ?? ""}#${sha}`, on, root, view: "commit", props: { commit: sha, file: path }, name,
-    paneName: subject ? `${name}  ·  ${subject}` : name, icon: "mods/files-grip/icons/git.svg" }).catch(e => fail("Couldn't open the commit", e));
+    paneName: subject ? `${name}  ·  ${subject}` : name, icon: "mods/hexxt-files/icons/git.svg" }).catch(e => fail("Couldn't open the commit", e));
 }
 
 // One file's changes from Git. `against`: "index" (unstaged), "staged" or "head" (everything); "untracked"
@@ -102,7 +102,7 @@ export class GitDiff {
     if (!this.view?.rows.some(r => r.hunk !== undefined)) return [];
     const step = (id, icon, label, dir) => div().id(id).size(18).flex_none().flex().items_center().justify_center().rounded(4).cursor_pointer()
       .hover(s => s.bg(t.hover).text_color(t.foreground)).tooltip(label).on_click((_e, cx) => { this.view.step(dir); cx.notify(); })
-      .child(svg(`mods/files-grip/i/${icon}.svg`).size(12));
+      .child(svg(`mods/hexxt-files/i/${icon}.svg`).size(12));
     return [
       h_flex().gap(2).items_center()
         .child(step("diff-prev", "chevron-up", "Previous change", -1))

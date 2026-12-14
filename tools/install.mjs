@@ -105,5 +105,5 @@ try { execFileSync("sh", [join(repo, "tools/doctor.sh")], { stdio: "inherit" });
 
 const rc = process.env.SHELL?.endsWith("zsh") ? "~/.zshrc" : process.env.SHELL?.endsWith("bash") ? "~/.bashrc" : "your shell's rc file";
 say(`\nOptional: \`open <file>\` in Herdr terminals opens files in a viewer tab (Node 22+). Add to ${rc}:`);
-say(`  [ -n "$HC_TERMINAL_SOCKET" ] && export PATH="${home}/mods/files-grip/bin:$PATH"`);
+say(`  [ -n "$HC_TERMINAL_SOCKET" ] && export PATH="${home}/mods/hexxt-files/bin:$PATH"`);
 say("Accounts and Nutrition are personal panels (ccswap, a meal tracker); switch them off in the tab row if you don't use them.");

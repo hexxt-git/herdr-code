@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "cloned_from": {
+    "name": "sheet-side",
+    "version": "0.1.21"
+  },
+  "palette": [
+    { "title": "Sky: show every state", "command": "hexxt-sidebar.sky-tour", "words": "weather gradient sidebar preview" }
+  ]
+}

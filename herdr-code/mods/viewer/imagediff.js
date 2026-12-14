@@ -231,7 +231,7 @@ export class ImageDiff {
       .child(div().absolute().top(at.y).left(at.x + cut - 1).w(2).h(at.h).bg("#ffffff"))
       .child(h_flex().absolute().top(at.y + at.h / 2 - 14).left(at.x + cut - 14).size(28).rounded(14).items_center().justify_center()
         .bg("#ffffff").text_color("#111111").shadow_md()
-        .child(svg("mods/files-grip/i/chevrons-left-right.svg").size(14)))
+        .child(svg("mods/hexxt-files/i/chevrons-left-right.svg").size(14)))
       .child(h_flex().absolute().top(at.y + 8).left(at.x + 8).child(this.tag(t, "Before")))
       .child(h_flex().absolute().top(at.y + 8).left(at.x + at.w - 52).child(this.tag(t, "After")));
   }

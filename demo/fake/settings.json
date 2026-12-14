@@ -2,7 +2,7 @@
   "zoom": 1,
   "sounds": { "enabled": false },
   "font_size": 13,
-  "theme": { "light": "paper", "dark": "hexxt-theme" },
+  "theme": { "light": "hexxt-light", "dark": "hexxt-dark" },
   "layouts": { "herdr-code": { "pane_gaps": "off", "sidebar_button": "rail" } },
   "appearance": "dark"
 }

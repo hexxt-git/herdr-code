@@ -216,7 +216,7 @@
           "id": "sidebar-top",
           "type": "block",
           "content": {
-            "mod": "logo-side",
+            "mod": "hexxt-sidebar",
             "props": {
               "part": "top"
             }
@@ -234,7 +234,7 @@
               "id": "spaces",
               "type": "block",
               "content": {
-                "mod": "logo-side",
+                "mod": "hexxt-sidebar",
                 "props": {
                   "part": "spaces"
                 }
@@ -248,7 +248,7 @@
               "id": "agents",
               "type": "block",
               "content": {
-                "mod": "logo-side",
+                "mod": "hexxt-sidebar",
                 "props": {
                   "part": "agents"
                 }
@@ -268,7 +268,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "logo-side",
+            "mod": "hexxt-sidebar",
             "props": {
               "part": "foot"
             }
@@ -293,7 +293,7 @@
           "id": "tabs",
           "type": "block",
           "content": {
-            "mod": "logo-tabs"
+            "mod": "hexxt-tabs"
           },
           "size": {
             "px": 46
@@ -325,7 +325,7 @@
                     "pane": {
                       "header": {
                         "content": {
-                          "mod": "logo-pane"
+                          "mod": "hexxt-pane"
                         },
                         "height": 32
                       },
@@ -373,7 +373,7 @@
                       "id": "panel-tabs",
                       "type": "block",
                       "content": {
-                        "mod": "logo-tabs",
+                        "mod": "hexxt-tabs",
                         "props": {
                           "strip": true
                         }
@@ -390,7 +390,7 @@
                           "id": "p-files",
                           "type": "block",
                           "content": {
-                            "mod": "files-grip",
+                            "mod": "hexxt-files",
                             "props": {
                               "bare": true
                             }
@@ -403,10 +403,10 @@
                           "radius": 11
                         },
                         {
-                          "id": "p-ccswap",
+                          "id": "p-accounts",
                           "type": "block",
                           "content": {
-                            "mod": "ccswap-watch",
+                            "mod": "accounts",
                             "props": {
                               "bare": true
                             }
@@ -481,8 +481,8 @@
   "title": "Herdr Code",
   "background": "chrome",
   "theme": {
-    "light": "paper",
-    "dark": "hexxt-theme"
+    "light": "hexxt-light",
+    "dark": "hexxt-dark"
   },
   "terminal_padding": [
     6,
@@ -494,9 +494,9 @@
     16
   ],
   "preview": "layouts/herdr-code.png",
-  "terminal_menu": "my-menu",
+  "terminal_menu": "hexxt-menu",
   "link_handlers": [
-    "files-grip"
+    "hexxt-files"
   ],
-  "toast": "my-toast"
+  "toast": "hexxt-toast"
 }

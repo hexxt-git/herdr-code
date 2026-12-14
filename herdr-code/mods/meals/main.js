@@ -202,7 +202,7 @@ export default class Meals extends View {
         .child(div().flex_none().pt(1).text_size(11).text_color(t.dim).child(m.time))
         .child(div().flex_1().min_w(0).font_medium().when(!open, (el) => el.truncate()).child(m.description))
         .child(div().flex_none().text_size(12).text_color(t.foreground).child(`${num(m.kcal)}`))
-        .child(svg(`mods/files-grip/chevron-${open ? "down" : "right"}.svg`).flex_none().mt(2).size(12).text_color(t.dim)))
+        .child(svg(`mods/hexxt-files/chevron-${open ? "down" : "right"}.svg`).flex_none().mt(2).size(12).text_color(t.dim)))
       .child(h_flex().gap(5).pl(40)
         .child(chip(`P ${grams(m.protein_g)}`))
         .child(chip(`C ${grams(m.carbs_g)}`))
@@ -233,7 +233,7 @@ export default class Meals extends View {
       h_flex().px(14).pb(4).items_center()
         .child(div().text_size(11.5).text_color(t.muted).child(`${d.meals.length} meal${d.meals.length === 1 ? "" : "s"}`))
         .child(div().flex_1())
-        .when(d.meals.length > 0, (el) => el.child(this.link(t, "meals-all", svg(`mods/files-grip/i/${allOpen ? "chevrons-down-up" : "chevrons-up-down"}.svg`).size(13), (cx) => {
+        .when(d.meals.length > 0, (el) => el.child(this.link(t, "meals-all", svg(`mods/hexxt-files/i/${allOpen ? "chevrons-down-up" : "chevrons-up-down"}.svg`).size(13), (cx) => {
           if (allOpen) this.open.clear(); else for (const m of d.meals) this.open.add(m.id);
           cx.notify();
         }, true, true).tooltip(allOpen ? "Collapse all" : "Expand all"))),
@@ -369,11 +369,11 @@ export default class Meals extends View {
           .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
           .on_click((_e, cx) => { this.view = week ? "day" : "week"; cx.notify(); })
           .child(title)
-          .child(svg("mods/files-grip/chevron-down.svg").size(11)))
+          .child(svg("mods/hexxt-files/chevron-down.svg").size(11)))
         .child(div().flex_1())
         .child(this.link(t, "meals-prev", svg("mods/workspace-chrome/chevron-left.svg").size(13), (cx) => this.go(cx, 1), canPrev, true))
         .child(this.link(t, "meals-next", svg("mods/workspace-chrome/chevron-right.svg").size(13), (cx) => this.go(cx, -1), canNext, true))
-        .child(this.link(t, "meals-reload", this.loading ? svg("mods/workspace-chrome/spinner.svg").size(12).spin(900) : svg("mods/files-grip/i/refresh-cw.svg").size(13), (cx) => { if (!this.loading) this.ensure(cx, this.shown(), true); }, true, true).tooltip("Refresh")))
+        .child(this.link(t, "meals-reload", this.loading ? svg("mods/workspace-chrome/spinner.svg").size(12).spin(900) : svg("mods/hexxt-files/i/refresh-cw.svg").size(13), (cx) => { if (!this.loading) this.ensure(cx, this.shown(), true); }, true, true).tooltip("Refresh")))
       .when(Boolean(this.error), (el) => el.child(div().px(14).pb(8).text_size(12).text_color(t.blocked).child(this.error)))
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("meals-list").absolute().inset_0().overflow_y_scroll().children(body))

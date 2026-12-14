@@ -23,7 +23,7 @@ const TABS = [["overview", "Overview", "message-square"], ["commits", "Commits",
 const CHECK_ICON = { pass: "circle-check", fail: "circle-x", run: "circle-dot", skip: "circle-minus" };
 const ORDER = { fail: 0, run: 1, pass: 2, skip: 3 };
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
-const I = name => `mods/files-grip/i/${name}.svg`;
+const I = name => `mods/hexxt-files/i/${name}.svg`;
 const tint = (c, a) => `${c.slice(0, 7)}${a}`;
 const secs = iso => Date.parse(iso) / 1000;
 const baseName = p => p.split("/").pop();

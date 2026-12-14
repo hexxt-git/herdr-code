@@ -1,6 +1,6 @@
 // Screenshots the demo window's sidebar in every sky state.
 // node demo/shoot-sky.mjs <out folder> [sky.js to try]
-// With a sky.js, it is copied over the demo's logo-side/sky.js first (any module exporting
+// With a sky.js, it is copied over the demo's hexxt-sidebar/sky.js first (any module exporting
 // `paint(state, width, height, opts)`). Writes <out>/NN-<weather>-<elev>.png and <out>/shots.json.
 // The demo window must be open: demo/start.sh.
 import { execFileSync } from "node:child_process";
@@ -12,11 +12,11 @@ import { join } from "node:path";
 const [out = join(import.meta.dirname, "..", "screenshots", "sky"), skyFile] = process.argv.slice(2);
 const app = join(process.env.HERDR_DEMO_HOME ?? join(homedir(), ".herdr-demo"), ".config/herdr-app");
 const env = { ...process.env, HERDR_APP_HOME: app };
-const mod = join(app, "mods/logo-side");
+const mod = join(app, "mods/hexxt-sidebar");
 const sky = join(mod, ".sky");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const herdr = (...args) => execFileSync("herdr-app", args, { env, encoding: "utf8" });
-const painted = () => { try { return JSON.parse(readFileSync(join(app, "shared.json"), "utf8"))["logo-side.sky"]; } catch { return null; } };
+const painted = () => { try { return JSON.parse(readFileSync(join(app, "shared.json"), "utf8"))["hexxt-sidebar.sky"]; } catch { return null; } };
 
 // Whether a crop shows the sky: the strip above the search field, left of the sidebar button, must
 // be clearly lighter than the bare chrome (#0a0a0a) on average.
@@ -50,7 +50,7 @@ function skyShows(png) {
   return sum / n > 22;
 }
 
-// Must match TOUR in herdr-code/mods/logo-side/skyview.js.
+// Must match TOUR in herdr-code/mods/hexxt-sidebar/skyview.js.
 const WEATHERS = ["partly", "cloudy", "fog", "rain", "storm", "snow"];
 const tour = [
   ...[[40, false], [8, false], [-2, false], [2, true], [-5, true], [-25, false]].map(([elev, evening]) => ({ elev, evening, weather: "clear" })),
@@ -70,12 +70,12 @@ const raise = () => execFileSync("osascript", ["-e", `tell application "System E
 // Optional: SKY_ONLY=0,3,17 shoots just those states of the tour.
 const only = process.env.SKY_ONLY?.split(",").map(Number);
 // Clear whatever an earlier, interrupted run left showing.
-herdr("do", "logo-side.sky-stop");
+herdr("do", "hexxt-sidebar.sky-stop");
 await sleep(500);
 for (const [i, s] of tour.entries()) {
   if (only && !only.includes(i)) continue;
   raise();
-  herdr("do", `logo-side.sky-go-${i}`);
+  herdr("do", `hexxt-sidebar.sky-go-${i}`);
   const tag = `_${s.elev}_${s.evening ? "pm" : "am"}_${s.weather}_7_`;
   const ready = () => existsSync(sky) && readdirSync(sky).some(f => f.includes(tag));
   for (let t = 0; t < 300 && !ready(); t++) await sleep(100);
@@ -99,7 +99,7 @@ for (const [i, s] of tour.entries()) {
   console.log(file, p?.ms ?? "");
 }
 rmSync(join(out, "full.png"), { force: true });
-herdr("do", "logo-side.sky-stop"); // back to the real sky
+herdr("do", "hexxt-sidebar.sky-stop"); // back to the real sky
 // A partial run (SKY_ONLY) replaces just its own shots in an earlier full list.
 const listFile = join(out, "shots.json");
 let list = shots;

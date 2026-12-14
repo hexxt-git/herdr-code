@@ -36,8 +36,11 @@ Left to right:
   (program, folder, branch), a 1 px `accent` (`#407ed6`) focus line, and a 0.15 veil over unfocused panes.
 - **Side panels**, 326 px column (280–900), 8 px apart, each 11 px rounded; any combination, in any order.
 
-Theme `hexxt-theme`: background `#0f0f0f`, chrome `#0a0a0a`, foreground `#fafafa`, accent `#407ed6`,
-borders `#ffffff18`. `hexxt-ayu` is the same structure in Ayu Dark colours. Light appearance uses `paper`.
+Theme `hexxt-dark`: background `#0f0f0f`, chrome `#0a0a0a`, foreground `#fafafa`, accent `#407ed6`,
+borders `#ffffff18`. `hexxt-ayu` is the same structure in Ayu Dark colours. Light appearance uses `hexxt-light`: the same
+structure on white (background `#ffffff`, chrome `#f5f5f5`, foreground `#0a0a0a`, accent `#2f6fcf`, borders
+`#00000014`), with darker ANSI colours so terminal text reads on white. In light appearance the sidebar sky keeps
+each scene's hue at a pastel brightness (`LIGHT_*` in `sky.js`).
 Every menu and dialog is the same near-black card (`#050505`, `#ffffff12` hairline, 14 px corners for
 menus, 20 px for dialogs) drawn without Herdr's frame: menus, toasts, confirm, rename, the palette, Go to,
 Quick Open, the branch picker, new worktree, add machine and Settings. Inside them, fields are borderless
@@ -86,38 +89,38 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
 ## Built from
 
 - `layouts/herdr-code.json`: a clone of `main`. Root row: `sidebar` column (`sidebar-top`, a
-  `sidebar-lists` column of `spaces` and `agents`, `sidebar-footer`, all the `logo-side` mod with
-  `props.part`) and `work` column (`tabs` = `logo-tabs`, `work-body` row of `sheet-left-margin`, `sheet`,
+  `sidebar-lists` column of `spaces` and `agents`, `sidebar-footer`, all the `hexxt-sidebar` mod with
+  `props.part`) and `work` column (`tabs` = `hexxt-tabs`, `work-body` row of `sheet-left-margin`, `sheet`,
   `sheet-right-margin`, then `work-bottom`). `sheet` holds `main` (tab block, header `sheet-pane`, floating
-  `video-bar`) and the `panel` column (`p-files` `files-grip`, `p-ccswap` `ccswap-watch`, `p-meals` `meals`,
-  each `props.bare`). Root sets `terminal_menu: my-menu`, `toast: my-toast`, `titlebar: none`. Layout
+  `video-bar`) and the `panel` column (`p-files` `hexxt-files`, `p-accounts` `accounts`, `p-meals` `meals`,
+  each `props.bare`). Root sets `terminal_menu: hexxt-menu`, `toast: hexxt-toast`, `titlebar: none`. Layout
   options: pane gaps, sidebar button, space marks, helpers. `preview` is `layouts/herdr-code.png`.
 - Mods:
-  - `logo-side` (clone of `sheet-side`): `spaces.js`, `agents.js`, `servers.js` + pure `detect.js`
+  - `hexxt-sidebar` (clone of `sheet-side`): `spaces.js`, `agents.js`, `servers.js` + pure `detect.js`
     (tested by `detect.test.mjs`), `logos.js`, `menus.js` (space, sort and logo menus), `sidebar.js`. It
     shares each space's logo in `space.logos` for Go to.
-  - `logo-tabs`: tab row, panel toggles and order (`panels.open` in its store), and the key commands
-    `logo-tabs.close`, `.sidebar`, `.rename`, `.rename-space`, `.explorer`, `.search`, `.scm`, `.prs`,
+  - `hexxt-tabs`: tab row, panel toggles and order (`panels.open` in its store), and the key commands
+    `hexxt-tabs.close`, `.sidebar`, `.rename`, `.rename-space`, `.explorer`, `.search`, `.scm`, `.prs`,
     `.panel-<id>`.
-  - `files-grip`: the Files panel (`main.js`) with `scm.js` (Changes), `graph.js`, `search.js`, `prs.js`,
-    `quick.js` (⌘P), `code.js` (⌃⌥F, command `files-grip.code[:query]`), `branches.js`, `menu.js`, and
+  - `hexxt-files`: the Files panel (`main.js`) with `scm.js` (Changes), `graph.js`, `search.js`, `prs.js`,
+    `quick.js` (⌘P), `code.js` (⌃⌥F, command `hexxt-files.code[:query]`), `branches.js`, `menu.js`, and
     pure `git.js`. Git writes from it and from the viewer go through one per-repository queue
     (`globalThis[Symbol.for("herdr.gitQueue.v2")]`).
-  - `fuzzy.js`: the shared matcher (tested by `files-grip/fuzzy.test.mjs`), copied into `files-grip`,
-    `my-palette` and `my-picker`. QuickJS scores roughly 25,000 paths a second, so Quick Open scores up to
+  - `fuzzy.js`: the shared matcher (tested by `hexxt-files/fuzzy.test.mjs`), copied into `hexxt-files`,
+    `hexxt-palette` and `hexxt-picker`. QuickJS scores roughly 25,000 paths a second, so Quick Open scores up to
     1,000 files in memory and shortlists bigger projects with ripgrep first (`inOrder`, `oneEdit`
     patterns); code search always goes through ripgrep.
-  - `files-grip`, `ccswap-watch`, `meals`: side panels sharing `grip.js` (shared state `panel.drag` /
+  - `hexxt-files`, `accounts`, `meals`: side panels sharing `grip.js` (shared state `panel.drag` /
     `panel.swap`).
   - `viewer` (file tabs, one kind per file type) and `video-bar`, talking to `viewer/herdr-video`
     through `viewer/.state/video/<terminal>.json` and a FIFO. Git views live in `textgit.js` and
     `gitkinds.js`, image diffs in `imagediff.js` + `image-diff.swift`, syntax colours in `syntax.js` +
     vendored `prism.js`.
-  - `my-picker` (⌘K) and `my-palette` (⌘⇧P): copies of Herdr's picker and palette, drawn as the card.
-  - `my-toast`, `my-confirm`, `my-prompt`, `my-menu`, `my-new-menu`, `my-worktree`, `my-machine-add`,
-    `my-settings` (copies of Herdr's dialogs and settings screen, drawn as the card). Each reopens itself
+  - `hexxt-picker` (⌘K) and `hexxt-palette` (⌘⇧P): copies of Herdr's picker and palette, drawn as the card.
+  - `hexxt-toast`, `hexxt-confirm`, `hexxt-prompt`, `hexxt-menu`, `hexxt-new-menu`, `hexxt-worktree`, `hexxt-machine-add`,
+    `hexxt-settings` (copies of Herdr's dialogs and settings screen, drawn as the card). Each reopens itself
     frameless if something opens it with Herdr's frame.
-  - `my-scrim`: a 32% black frameless window under Settings and the confirm card, deepening Herdr's
+  - `hexxt-scrim`: a 32% black frameless window under Settings and the confirm card, deepening Herdr's
     dialog backdrop. The dialog sets shared `scrim.token`, passes it in props and clears it on close;
     a scrim whose token is stale closes itself.
 - Shipped mods it reuses: `sheet-pane`, icons from `workspace-chrome`, `pane`, `tabs`, `files`.
@@ -127,7 +130,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   `~/.local/bin/ccswap` (Accounts), `ffmpeg`/`ffprobe`/`ffplay` (audio, video, images), `pdftoppm`/
   `pdfinfo`/`pdftotext` (PDF), `bsdtar` (archives), `sqlite3`, `xxd`, `ruby` (YAML), `swiftc` (font
   previews, image diffs; macOS only). `tools/doctor.sh` lists them with install commands per system.
-- `sys.js` (the same file in viewer, files-grip, logo-side and my-menu) holds everything that differs by
+- `sys.js` (the same file in viewer, hexxt-files, hexxt-sidebar and hexxt-menu) holds everything that differs by
   system: clipboard (pbcopy, wl-copy, xclip, xsel, clip.exe), opening and revealing (open, xdg-open or the
   FileManager1 D-Bus call, explorer.exe under WSL), `stat` (BSD or GNU), image size and PNG conversion
   (sips, else ffmpeg/ffprobe), copying a picture, and the trash (trash, gio, trash-put). Office documents
@@ -146,12 +149,12 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   machines are read-only and video plays only locally.
 - A space's group follows its git checkout once git answers; until then it uses the space's folder, so a
   space opened in a subfolder can show under that subfolder's parent for a moment.
-- `my-settings` is a copy of Herdr's settings screen from 0.1.21: diff it against `frame/settings/main.js`
+- `hexxt-settings` is a copy of Herdr's settings screen from 0.1.21: diff it against `frame/settings/main.js`
   after a Herdr update. It can't see which layout options need a missing mod.
-- Mod commands (`logo-tabs.close`) reach shown copies only, so ⌘W is bound in `layout:herdr-code`.
+- Mod commands (`hexxt-tabs.close`) reach shown copies only, so ⌘W is bound in `layout:herdr-code`.
 - A new mod folder without `mod.json` gets docked into the shown layout the moment Herdr sees it: write
   `mod.json` (`"place": "none"`) before `main.js`.
-- Herdr's own toast frame can't move: `my-toast` closes it and reopens the notification as a frameless
+- Herdr's own toast frame can't move: `hexxt-toast` closes it and reopens the notification as a frameless
   window, measuring the screen first. Menus and Settings reopen themselves frameless the same way.
 - A render that runs past about 50 ms is stopped ("interrupted"; the last good frame stays), and every
   element in the window is laid out and painted again on each frame, which runs ~30 times a second
@@ -177,7 +180,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   that show new pictures keep redrawing for a while (`repaintNewIcons`, `pictureAdded`).
 - Style calls such as `flex_shrink()` need a value; Herdr's load check doesn't draw, so only drawing
   finds a missing one (the test stand-in fails on it).
-- `my-picker`, `my-palette`, `my-worktree`, `my-machine-add` and `my-settings` are copies of shipped mods:
+- `hexxt-picker`, `hexxt-palette`, `hexxt-worktree`, `hexxt-machine-add` and `hexxt-settings` are copies of shipped mods:
   diff them against the originals after a Herdr update.
 - Herdr drops a Kitty image as wide as the terminal, so the video player keeps a column free each side.
 

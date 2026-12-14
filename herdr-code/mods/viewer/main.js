@@ -1,5 +1,5 @@
 // Opens one file in a tab: code and text in an editor; images, video, audio, PDF and CSV in viewers.
-// The Files panel (files-grip) opens these with props { path, on, root }.
+// The Files panel (hexxt-files) opens these with props { path, on, root }.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, props, theme, settings, nextCommand, panes, spaces, run, checking, shared, setShared, window, openOverlay, focused } from "herdr";
@@ -111,11 +111,11 @@ export default class Viewer extends View {
         if (c === "focus") (this.impl?.focusTarget?.() ?? this.focus).focus();
         // ⌘B is bound here for Markdown bold; anywhere else it keeps folding the sidebar.
         else if (c === "bold" && this.kind !== "markdown") {
-          if (shared("layout") === "herdr-code") run("logo-tabs.sidebar");
+          if (shared("layout") === "herdr-code") run("hexxt-tabs.sidebar");
           else run("layout.toggle", { id: "sidebar" });
         }
         // ⌘K is Markdown's link; anywhere else it opens Go to.
-        else if (c === "link" && this.kind !== "markdown") run("mod.open", { name: "my-picker" });
+        else if (c === "link" && this.kind !== "markdown") run("mod.open", { name: "hexxt-picker" });
         else if (c === "confirm") { const job = this.confirming; this.confirming = null; job?.(cx); }
         else this.impl?.command?.(c, cx);
         cx.notify();
@@ -184,8 +184,8 @@ export default class Viewer extends View {
   // Asks with the confirm card; Confirm comes back as the viewer.confirm command and runs `job`.
   confirmThen({ title, detail, label }, job) {
     this.confirming = job;
-    openOverlay({ mod: "my-confirm", kind: "dialog", frame: "none", width: 420, height: 168,
-      props: { title, detail, confirm: label, program: { icon: `mods/files-grip/i/${/delete|trash/i.test(label ?? "") ? "trash-2" : "undo-2"}.svg`, tint: true }, command: { name: "viewer.confirm" } } });
+    openOverlay({ mod: "hexxt-confirm", kind: "dialog", frame: "none", width: 420, height: 168,
+      props: { title, detail, confirm: label, program: { icon: `mods/hexxt-files/i/${/delete|trash/i.test(label ?? "") ? "trash-2" : "undo-2"}.svg`, tint: true }, command: { name: "viewer.confirm" } } });
   }
 
   // From a Git view: the file itself, in its own tab.

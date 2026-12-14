@@ -98,7 +98,7 @@ which macOS draws. `sh tools/doctor.sh` checks a machine any time.
 3. Run `herdr-app check ~/.config/herdr-app/mods/<name>` for each mod, then
    `herdr-app do layout.switch '{"name":"herdr-code"}'`. `ctrl-shift-l` switches back.
 4. For `open` in Herdr terminals, add to `~/.zshrc` or `~/.bashrc` (Node 22+):
-   `[ -n "$HC_TERMINAL_SOCKET" ] && export PATH="$HOME/.config/herdr-app/mods/files-grip/bin:$PATH"`
+   `[ -n "$HC_TERMINAL_SOCKET" ] && export PATH="$HOME/.config/herdr-app/mods/hexxt-files/bin:$PATH"`
 5. Accounts reads `~/.local/bin/ccswap list --json`; Nutrition reads `~/.config/meal-tracker/api.json`
    (`{ "url": "…/telegram-webhook/api", "key": "mt_…" }`). Until then they say how to set them up, or you
    can switch them off in the tab row.
@@ -118,7 +118,7 @@ sh demo/shoot-all.sh                   # every screenshot here
 sh demo/reset.sh                       # delete the demo
 ```
 
-Matching VS Code themes are in [`vscode/graphite-deep-themes/`](vscode/graphite-deep-themes).
+Matching VS Code themes are in [`vscode/hexxt-themes/`](vscode/hexxt-themes).
 
 </details>
 

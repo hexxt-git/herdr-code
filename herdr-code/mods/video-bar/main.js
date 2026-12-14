@@ -9,7 +9,7 @@ import { Entrance, fadeIn } from "./motion.js";
 
 const WIDTH = 680;
 
-// The personal menus' palette (my-menu): grey text and icons, hairline tracks. Light appearances
+// The personal menus' palette (hexxt-menu): grey text and icons, hairline tracks. Light appearances
 // take the theme's own colours.
 const look = t => settings().dark
   ? { text: "#e5e5e5", icon: "#8b8b8b", hint: "#6b6b6b", hover: "#ffffff0f" }

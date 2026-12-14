@@ -1,5 +1,5 @@
 // Pure pull-request helpers for the Files panel's PRs mode and the viewer's PR tab. The same file is in
-// files-grip and viewer (mods can't import each other's files): keep the copies equal.
+// hexxt-files and viewer (mods can't import each other's files): keep the copies equal.
 
 // One check from statusCheckRollup: a CheckRun (status, conclusion) or a StatusContext (state).
 export function checkState(c) {

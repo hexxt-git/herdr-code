@@ -1,0 +1,27 @@
+{
+  "name": "hexxt-themes",
+  "displayName": "hexxt themes",
+  "description": "VS Code versions of the Herdr Code themes (hexxt-dark, Graphite Deep), borderless",
+  "version": "0.0.1",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.70.0"
+  },
+  "categories": [
+    "Themes"
+  ],
+  "contributes": {
+    "themes": [
+      {
+        "label": "Graphite Deep",
+        "uiTheme": "vs-dark",
+        "path": "./themes/graphite-deep.json"
+      },
+      {
+        "label": "hexxt-dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/hexxt-dark.json"
+      }
+    ]
+  }
+}

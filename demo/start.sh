@@ -10,7 +10,7 @@ repo=$(dirname "$here")
 demo="${HERDR_DEMO_HOME:-$HOME/.herdr-demo}"
 app="$demo/.config/herdr-app"
 
-mkdir -p "$app/data/logo-tabs" "$demo/.local/bin" "$demo/.local/share" "$demo/.config/meal-tracker"
+mkdir -p "$app/data/hexxt-tabs" "$demo/.local/bin" "$demo/.local/share" "$demo/.config/meal-tracker"
 
 # The layout from this repo, installed as a person would.
 rsync -a --delete "$repo/herdr-code/mods/" "$app/mods/"
@@ -23,7 +23,7 @@ cp "$here/fake/window.json" "$app/window.json"
 # Skips the "Updated to …" note: this version's notes count as seen.
 version=$(/Applications/Herdr.app/Contents/MacOS/Herdr --version | awk '{print $NF}')
 printf '{"last_run":"%s","presented":[]}\n' "$version" > "$app/update-notes.json"
-[ -f "$app/data/logo-tabs/store.json" ] || cp "$here/fake/logo-tabs-store.json" "$app/data/logo-tabs/store.json"
+[ -f "$app/data/hexxt-tabs/store.json" ] || cp "$here/fake/hexxt-tabs-store.json" "$app/data/hexxt-tabs/store.json"
 
 # Stand-ins for the tools the side panels read.
 cp "$here/fake/ccswap" "$demo/.local/bin/ccswap"

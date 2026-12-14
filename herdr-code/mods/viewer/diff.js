@@ -208,7 +208,7 @@ export class DiffView {
     return h_flex().id(`ln-${a.key}`).w(44).flex_none().pr(8).gap(3).justify_end().items_center().text_color(mark ? tone : t.dim)
       .when(live, el => el.cursor_pointer().hover(st => st.text_color(t.foreground)).tooltip("Comment on this line")
         .on_click((_e, cx) => { cx.stop_propagation(); rv.onLine(a, cx); }))
-      .when(Boolean(mark), el => el.child(svg("mods/files-grip/i/message-square.svg").size(10).flex_none()))
+      .when(Boolean(mark), el => el.child(svg("mods/hexxt-files/i/message-square.svg").size(10).flex_none()))
       .child(String(s.n));
   }
 
