@@ -14,7 +14,11 @@ const look = t => settings().dark
   ? { panel: "#050505", line: "#ffffff12", tile: "#ffffff0f", chip: "#ffffff12", title: "#f5f5f5", text: "#e5e5e5", body: "#8b8b8b", solid: "#f5f5f5", solidText: "#050505" }
   : { panel: t.popover, line: t.border, tile: t.hover, chip: t.selected, title: t.foreground, text: t.foreground, body: t.muted, solid: t.solid, solidText: t.solid_foreground };
 
+// g: a program ({ icon, tint?, color? }) or a space mark ({ letter, fill }: a letter tile, or a dot without letter).
 function mark(g, t) {
+  if (g?.letter) return h_flex().size(22).rounded(6).bg(g.fill).items_center().justify_center()
+    .text_size(12).font_bold().text_color("#ffffff").child(g.letter);
+  if (g?.fill) return div().size(10).rounded(5).bg(g.fill);
   if (!g?.icon) return div().size(8).rounded(4).bg(t.blocked);
   return g.tint ? svg(g.icon).size(20).text_color(g.color ?? look(t).text) : image(g.icon).size(20);
 }

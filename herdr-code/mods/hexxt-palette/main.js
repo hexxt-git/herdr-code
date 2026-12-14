@@ -308,6 +308,8 @@ export default class Palette extends View {
     this.close();
     // Renames ask in hexxt-prompt, the same dark card as the rest.
     if (e.name === "tab.rename" && !e.args.name) { run("hexxt-tabs.rename"); return; }
+    // Close space asks in hexxt-confirm, which hexxt-tabs opens for the shown space.
+    if (e.name === "space.close" && !e.args.confirmed) { run("hexxt-tabs.close-space"); return; }
     if (e.name === "space.rename" && !e.args.name) {
       const space = spaces().find((s) => s.active);
       if (space) openOverlay({ mod: "hexxt-prompt", kind: "dialog", frame: "none", width: 380, height: 150,

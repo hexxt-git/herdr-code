@@ -122,6 +122,8 @@ export class SidebarMenu {
       // Rename asks in hexxt-prompt, the dark card, rather than Herdr's own prompt.
       if (name === "space.rename") openOverlay({ mod: "hexxt-prompt", kind: "dialog", frame: "none", width: 380, height: 150,
         props: { title: "Rename space", value: spaces().find(s => s.id === id)?.name ?? "", command: { name, args: { id } } } });
+      // Close asks in hexxt-confirm (hexxt-tabs opens it), not Herdr's own confirm.
+      else if (name === "space.close") { setShared("space.close-request", id); run("hexxt-tabs.close-space"); }
       else run(name, { id });
     } });
     const worktree = (label, action) => ({ label, icon: "git-branch", action: () => {

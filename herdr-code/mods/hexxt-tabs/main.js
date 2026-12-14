@@ -1,6 +1,6 @@
 import { View, div, svg, image, PathBuilder, Background } from "gpui-kit";
 import { Button, h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, nextCommand, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, settings } from "herdr";
+import { spaces, panes, checking, run, nextCommand, openOverlay, closeOverlay, props, theme, window, shared, setShared, layout, layoutOptions, settings } from "herdr";
 import { SkyLayer } from "./sky-layer.js";
 import { Spinners, spinnersFor, spinner } from "./spinner.js";import { Entrance, popIn, below } from "./motion.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
@@ -127,6 +127,14 @@ export default class Tabs extends View {
           const space = spaces().find(s => s.active);
           if (space) openOverlay({ mod: "hexxt-prompt", kind: "dialog", frame: "none", width: 380, height: 150,
             props: { title: "Rename space", value: space.name ?? "", command: { name: "space.rename", args: { id: space.id } } } });
+          continue;
+        }
+        // The sidebar's, the menus' and the palette's Close space: the space in shared "space.close-request".
+        if (c === "close-space") {
+          const id = shared("space.close-request") ?? spaces().find(s => s.active)?.id;
+          setShared("space.close-request", null);
+          const space = spaces().find(s => s.id === id);
+          if (space) this.closeSpace(space);
           continue;
         }
         if (c !== "close") continue;
@@ -487,6 +495,8 @@ export default class Tabs extends View {
         command: { name: "tab.close", args: { id: c.id, confirmed: true } },
       } });
     }
+    const space = spaces().find(s => s.tabs.some(tab => tab.id === c.id));
+    if (space?.tabs.length === 1) return this.closeSpace(space);
     if (file) return run("tab.close", { id: c.id, confirmed: true });
     const running = panes().filter(p => p.tab === c.id && p.program && !p.program.shell);
     if (!running.length) return run("tab.close", { id: c.id });
@@ -496,6 +506,34 @@ export default class Tabs extends View {
       program: running[0].program,
       detail: `${names} ${running.length === 1 ? "is" : "are"} still running in this tab and will be stopped.`,
       command: { name: "tab.close", args: { id: c.id, confirmed: true } },
+    } });
+  }
+
+  // Herdr's own ask (space.close or a last tab.close without confirmed) is the shipped confirm card, so
+  // every close of a space asks here and runs confirmed.
+  closeSpace(s) {
+    const ids = new Set(s.tabs.map(tab => tab.id));
+    const inSpace = panes().filter(p => ids.has(p.tab));
+    const running = inSpace.filter(p => p.program && !p.program.shell);
+    const logo = shared("space.logos")?.[s.id];
+    // No logo: the sidebar's letter tile (same strong colours as hexxt-sidebar/spaces.js STRONG), or its colour dot.
+    const STRONG = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9", ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };
+    const color = shared("space.colors")?.[s.id] ?? "ansi6";
+    const custom = /^#[0-9a-f]{6}$/i.test(color) ? color : null;
+    const letters = layoutOptions().space_marks === "letter";
+    const mark = { letter: letters ? ([...s.name][0]?.toUpperCase() ?? "?") : null,
+      fill: (letters && STRONG[color]) || custom || theme()[color] || theme().ansi6 };
+    const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+    const names = [...new Set(running.map(p => p.program.name))].join(", ");
+    const detail = `${s.name}: ${count(s.tabs.length, "tab")}, ${count(inSpace.filter(p => p.terminal).length, "terminal")}.`
+      + (running.length ? ` ${names} ${running.length === 1 ? "is" : "are"} still running and will be stopped.` : "");
+    // The card has a fixed height: about 48 characters fit on a detail line, and each extra line needs 18px.
+    const lines = Math.max(1, Math.ceil(detail.length / 48));
+    openOverlay({ mod: "hexxt-confirm", kind: "dialog", frame: "none", width: 420, height: 132 + 18 * lines, props: {
+      title: "Close space?",
+      program: logo ? { icon: logo } : mark,
+      detail,
+      command: { name: "space.close", args: { id: s.id, confirmed: true } },
     } });
   }
 

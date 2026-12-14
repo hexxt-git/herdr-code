@@ -186,6 +186,7 @@ export default class Menu extends View {
     // Renames ask in hexxt-prompt, not Herdr's own prompt.
     else if (it[1] === "copy-path") copyText(it[2].path).catch(() => {});
     else if (it[1] === "tab.rename") { setShared("tab.rename-request", it[2].id); run("hexxt-tabs.rename"); }
+    else if (it[1] === "space.close") { setShared("space.close-request", it[2].id); run("hexxt-tabs.close-space"); }
     else if (it[1] === "space.rename") rename("Rename space", spaces().find(s => s.id === it[2].id)?.name, "space.rename", it[2]);
     else if (it[1] === "pane.rename") rename("Rename pane", panes().find(p => p.id === it[2].pane)?.name, "pane.rename", it[2]);
     else if (it[1] === "worktree") openOverlay({ mod: "hexxt-worktree", kind: "dialog", frame: "none", ...(it[2].action === "open" ? { width: 560, height: 480 } : { width: 440, height: 260 }), props: { frameless: true, ...it[2] } });
