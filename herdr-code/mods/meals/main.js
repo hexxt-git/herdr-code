@@ -154,9 +154,14 @@ export default class Meals extends View {
         const a = (deg * Math.PI) / 180;
         return [`${50 + r * Math.sin(a)}%`, `${50 - r * Math.cos(a)}%`];
       };
-      const p = PathBuilder.stroke(stroke).move_to(...point(0));
-      if (sweep >= 359.9) return p.arc_to(`${r}%`, `${r}%`, 0, false, true, ...point(180)).arc_to(`${r}%`, `${r}%`, 0, false, true, ...point(359.99)).build();
-      return p.arc_to(`${r}%`, `${r}%`, 0, sweep > 180, true, ...point(sweep)).build();
+      // Large-arc segments render off-centre, so the sweep is split into pieces of at most 90°.
+      const end = Math.min(sweep, 359.99);
+      let p = PathBuilder.stroke(stroke).move_to(...point(0));
+      for (let d = Math.min(90, end); ; d = Math.min(d + 90, end)) {
+        p = p.arc_to(`${r}%`, `${r}%`, 0, false, true, ...point(d));
+        if (d >= end) break;
+      }
+      return p.build();
     };
     return div().relative().size(size).flex_none().children(items.flatMap(({ ratio, color }, i) => {
       const radius = size / 2 - stroke / 2 - i * step;
