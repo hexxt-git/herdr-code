@@ -47,14 +47,17 @@ export function changeText(info) {
 const rect = () => PathBuilder.fill().move_to("0%", "0%").line_to("100%", "0%").line_to("100%", "100%").line_to("0%", "100%").close().build();
 
 export class ImageDiff {
-  constructor(v, { root, rel, on, against, orig = null, commit = null }) {
-    Object.assign(this, { v, root, rel, on, against, orig, commit });
+  // `read(side, out)`: writes the "old" or "new" version to `out` itself, resolving false when that side
+  // doesn't exist; for versions that aren't in the local repository (a pull request's).
+  constructor(v, { root, rel, on, against, orig = null, commit = null, read = null }) {
+    Object.assign(this, { v, root, rel, on, against, orig, commit, read });
     this.mode = pref("imagediff.mode", "swipe");
     this.split = 0.5;
     this.fade = 0.5;
   }
 
   async load(cx) {
+    this.started = true;
     try {
       if (this.on) throw new Error("Images on other machines can't be compared yet");
       this.busy = true;
@@ -67,6 +70,10 @@ export class ImageDiff {
       await mkdir(abs, { recursive: true });
       const { before, after } = sides(this.against, this.rel, this.orig, this.commit);
       const blob = async (spec, name) => {
+        if (this.read) {
+          const out = `${abs}/${name}.${ext}`;
+          return (await this.read(name, out)) ? out : "-";
+        }
         if (!spec) return "-";
         if (spec === "file") return (await exists(`${this.root}/${this.rel}`)) ? `${this.root}/${this.rel}` : "-";
         const out = `${abs}/${name}.${ext}`;

@@ -319,14 +319,25 @@ export class CommitKind {
     this.image = !this.stash && this.file && kindOf(this.file) === "image"
       ? new ImageDiff(v, { root: this.root, rel: this.file, on: v.on, against: "commit", orig: this.orig, commit: this.ref })
       : null;
+    this.svgText = false;
   }
 
+  get pictures() { return Boolean(this.image) && !this.svgText; }
+
   key(e, cx) {
-    return this.image?.info ? this.image.key(e, cx) : false;
+    return this.pictures && this.image.info ? this.image.key(e, cx) : false;
   }
 
   command(c, cx) {
-    if (this.image && c.startsWith("image-")) this.image.setMode(c.slice(6), cx);
+    if (this.image && c.startsWith("image-")) {
+      if (this.svgText) this.setSvgText(false, cx);
+      this.image.setMode(c.slice(6), cx);
+    }
+  }
+
+  setSvgText(on, cx) {
+    this.svgText = on;
+    cx.spawn(async cx => this.load(cx));
   }
 
   async load(cx) {
@@ -336,8 +347,8 @@ export class CommitKind {
       if (head.code !== 0) throw new Error(head.stderr.trim() || "Unknown commit");
       const [sha, short, author, mail, time, parents, body] = head.stdout.replace(/\x1e\s*$/, "").split("\x1f");
       this.info = { sha, short, author, mail, time: Number(time), parents: parents.split(" ").filter(Boolean), message: (body ?? "").trim() };
-      if (this.image) {
-        await this.image.load(cx);
+      if (this.pictures) {
+        if (!this.image.info) await this.image.load(cx);
         this.view = new DiffView(parseDiff(""), { split: this.split });
         this.error = null;
         return;
@@ -384,7 +395,7 @@ export class CommitKind {
   // The commit's changes under its message: pictures for one image, a note for a binary file Git
   // can't show as text, else the diff.
   changes(t, size) {
-    if (this.image) return this.image.body(t, size);
+    if (this.pictures) return this.image.body(t, size);
     const view = this.view;
     if (!view.rows.some(r => r.hunk !== undefined)) {
       const f = view.files[0], many = view.files.length > 1;
@@ -395,9 +406,12 @@ export class CommitKind {
 
   status(t) {
     const left = [div().child(this.stash ? "Stash" : "Commit")];
-    if (this.image) {
+    const svgChip = () => chip(t, "svg-text", this.svgText ? "Picture" : "Source", cx => this.setSvgText(!this.svgText, cx));
+    const isSvg = this.image && extOf(this.file) === "svg";
+    if (this.pictures) {
       const shown = this.image.status(t);
-      return { left: [...left, ...shown.left], right: [...shown.right, chip(t, "commit-all", "All files", cx => { this.file = null; this.image = null; this.view = null; this.v.startLoad(cx); }), sep(t)] };
+      return { left: [...left, ...shown.left], right: [...shown.right, ...(isSvg ? [svgChip(), sep(t)] : []),
+        chip(t, "commit-all", "All files", cx => { this.file = null; this.image = null; this.view = null; this.v.startLoad(cx); }), sep(t)] };
     }
     if (this.view) {
       const n = this.view.files.length, { adds, dels } = this.view.totals();
@@ -406,7 +420,8 @@ export class CommitKind {
     }
     const right = [];
     if (this.view) right.push(this.view.layoutChips(t), sep(t));
-    if (this.file && !this.stash) right.push(chip(t, "commit-all", "All files", cx => { this.file = null; this.view = null; this.v.startLoad(cx); }), sep(t));
+    if (isSvg) right.push(svgChip(), sep(t));
+    if (this.file && !this.stash) right.push(chip(t, "commit-all", "All files", cx => { this.file = null; this.image = null; this.svgText = false; this.view = null; this.v.startLoad(cx); }), sep(t));
     return { left, right };
   }
 }

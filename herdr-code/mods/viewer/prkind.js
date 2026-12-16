@@ -8,13 +8,14 @@ import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Scrollbar, ScrollHandle, VirtualListScrollHandle, TextareaState, Textarea, TextView } from "gpui-base";
 import { exec, shared, setShared, settings, notify, window, appHome } from "herdr";
 import { parseDiff, DiffView, splitPreference } from "./diff.js";
-import { chip, sep, message, toggle, pref, setPref } from "./util.js";
+import { chip, sep, message, toggle, pref, setPref, kindOf, extOf } from "./util.js";
 import { git, openCommit, fail } from "./gitkinds.js";
+import { ImageDiff } from "./imagediff.js";
 import { openPath, copyText } from "./sys.js";
 import { relTime } from "./gitparse.js";
 import { checks, checksLabel, latestChecks, checkState, checkName, checkUrl, review, timeline, isBot, fileDiff, changeOf, mergeMethod, githubMarkdown } from "./prmodel.js";
 
-const FIELDS = "number,title,body,author,state,isDraft,baseRefName,headRefName,headRefOid,url,createdAt,updatedAt,additions,deletions,changedFiles,files,reviewDecision,statusCheckRollup,reviews,latestReviews,reviewRequests,assignees,labels,comments,commits,mergeStateStatus";
+const FIELDS = "number,title,body,author,state,isDraft,baseRefName,baseRefOid,headRefName,headRefOid,url,createdAt,updatedAt,additions,deletions,changedFiles,files,reviewDecision,statusCheckRollup,reviews,latestReviews,reviewRequests,assignees,labels,comments,commits,mergeStateStatus";
 const THREADS = `query($owner:String!,$name:String!,$n:Int!){viewer{login} repository(owner:$owner,name:$name){pullRequest(number:$n){id viewerDidAuthor
 reviewThreads(first:100){nodes{id isResolved isOutdated path line originalLine diffSide comments(first:100){nodes{id databaseId body author{login} createdAt}}}}
 files(first:100){nodes{path viewerViewedState}}}}}`;
@@ -79,6 +80,7 @@ export class PrKind {
     this.tab = p.tab === "conversation" ? "overview" : p.tab ?? (this.file ? "files" : "overview");
     this.tabSeen = shared("viewer.prTab")?.n ?? 0;
     this.split = splitPreference();
+    this.svgText = false;
     this.paneOpen = pref("pr.pane", true);
     this.filter = ["all", "unresolved", "mine"].includes(p.filter) ? p.filter : "all";
     this.scroll = ScrollHandle.new();
@@ -202,6 +204,48 @@ export class PrKind {
       split: old?.split ?? this.split, wrap: old?.wrap, scroll: this.scroll, vscroll: this.vscroll, path: this.file,
       review: { mark: key => kind.marks?.get(key) ?? null, get selected() { return kind.selected?.key ?? null; }, onLine: (a, cx) => kind.pick(a, cx) },
     });
+    this.buildImage();
+  }
+
+  // One picture picked in Files changed: compared as pictures, its two versions fetched from GitHub.
+  buildImage() {
+    const rel = this.file, head = this.pr?.headRefOid;
+    if (!rel || kindOf(rel) !== "image" || !head) { this.image = null; return; }
+    if (this.image?.rel === rel && this.image.head === head) return;
+    const orig = /^rename from (.*)$/m.exec(fileDiff(this.diffText ?? "", rel))?.[1] ?? null;
+    const old = this.image;
+    this.image = new ImageDiff(this.v, { root: this.root, rel, on: this.on, against: "pr", orig, read: (side, out) => this.readSide(side, side === "old" ? orig ?? rel : rel, out) });
+    this.image.head = head;
+    if (old) Object.assign(this.image, { mode: old.mode, split: old.split, fade: old.fade });
+  }
+
+  // GitHub compares a pull request from where its branch left the base, not the base's tip.
+  async mergeBase() {
+    const head = this.pr.headRefOid;
+    if (this.base?.head !== head) {
+      const sha = (await this.ghOk(["api", `repos/{owner}/{repo}/compare/${this.pr.baseRefOid}...${head}?per_page=1`, "--jq", ".merge_base_commit.sha"])).trim();
+      this.base = { head, sha };
+    }
+    return this.base.sha;
+  }
+
+  async readSide(side, path, out) {
+    const ref = side === "old" ? await this.mergeBase() : this.pr.headRefOid;
+    const endpoint = `repos/{owner}/{repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`;
+    const r = await exec("sh", ["-c", 'GH_PROMPT_DISABLED=1 gh api -H "Accept: application/vnd.github.raw" "$1" > "$2"', "sh", endpoint, out],
+      { cwd: this.root, on: this.on, timeout: 120000 });
+    return r.code === 0;
+  }
+
+  get pictures() { return Boolean(this.image) && !this.svgText; }
+
+  setSvgText(on, cx) {
+    this.svgText = on;
+    cx.notify();
+  }
+
+  command(c, cx) {
+    if (this.image && c.startsWith("image-")) { this.svgText = false; this.image.setMode(c.slice(6), cx); }
   }
 
   // Every 60 s while shown: new comments, reviews and checks; the diff again only after new commits.
@@ -419,6 +463,7 @@ export class PrKind {
 
   key(e, cx) {
     if (e.key === "escape" && this.selected) { this.selected = null; cx.notify(); return true; }
+    if (this.tab === "files" && !this.focusOn && this.pictures && this.image.info) return this.image.key(e, cx);
     return false;
   }
 
@@ -866,10 +911,13 @@ export class PrKind {
     if (this.pendingReveal) { this.view.reveal(this.pendingReveal); this.pendingReveal = null; }
     const empty = !this.view.rows.some(r => r.hunk !== undefined);
     const f = this.view.files[0];
+    const box = { width: showList ? dw - 1 : dw, height: size.height };
+    if (this.pictures && !this.image.started) cx.spawn(async cx => this.image.load(cx));
     return h_flex().size_full()
       .when(showList, el => el.child(this.fileList(p, files, size.height)).child(div().w(1).h_full().flex_none().bg(p.line)))
-      .child(div().w(showList ? dw - 1 : dw).h(size.height).flex_none().relative().overflow_hidden()
-        .child(empty ? message(t, f?.binary ? "Binary file" : "No changes to show", f?.binary ? "Git can't show a text diff for it." : null) : this.view.body(t, { width: showList ? dw - 1 : dw, height: size.height })))
+      .child(div().w(box.width).h(size.height).flex_none().relative().overflow_hidden()
+        .child(this.pictures ? this.image.body(t, box)
+          : empty ? message(t, f?.binary ? "Binary file" : "No changes to show", f?.binary ? "Git can't show a text diff for it." : null) : this.view.body(t, box)))
       .when(showPane, el => el.child(div().w(1).h_full().flex_none().bg(p.line)).child(this.reviewPane(p, size.height)));
   }
 
@@ -981,7 +1029,12 @@ export class PrKind {
     const right = [];
     if (!pr) return { left, right };
     if (this.tab === "files" && this.view) {
-      right.push(this.view.layoutChips(t), sep(t));
+      if (this.pictures) {
+        const shown = this.image.status(t);
+        left.push(...shown.left);
+        right.push(...shown.right);
+      } else right.push(this.view.layoutChips(t), sep(t));
+      if (this.image && extOf(this.file) === "svg") right.push(chip(t, "svg-text", this.svgText ? "Picture" : "Source", cx => this.setSvgText(!this.svgText, cx)), sep(t));
       if (this.file) {
         const viewed = Boolean(this.viewed?.get(this.file));
         right.push(toggle(t, "pr-viewed", I("check"), "Viewed", viewed, cx => this.setViewed(this.file, !viewed, cx)), sep(t));

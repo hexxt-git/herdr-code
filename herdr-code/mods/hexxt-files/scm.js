@@ -12,6 +12,20 @@ import { trashPaths } from "./sys.js";
 
 const ROW = 24;
 
+// Kinds the viewer has no diff for (video, audio, PDF, database, archive, font, office, raw binary):
+// a click opens the file itself. Mirrors viewer/util.js KINDS.
+const NO_DIFF = new RegExp(`\\.(${[
+  "mp4", "m4v", "mov", "qt", "webm", "mkv", "avi", "mpg", "mpeg", "m2v", "m2ts", "mts", "3gp", "3g2", "ogv", "flv", "f4v", "wmv", "asf",
+  "vob", "mxf", "hevc", "h264", "h265", "divx", "rm", "rmvb", "y4m",
+  "mp3", "mp2", "wav", "wave", "m4a", "m4b", "aac", "flac", "alac", "ogg", "oga", "opus", "spx", "aiff", "aif", "aifc", "caf", "wma", "amr",
+  "ape", "mka", "au", "snd", "ac3", "eac3", "dts", "weba", "dsf", "dff", "wv", "tta",
+  "pdf", "sqlite", "sqlite3", "db", "db3", "s3db", "sl3",
+  "zip", "jar", "war", "apk", "ipa", "tar", "tgz", "tbz", "tbz2", "txz", "tzst", "gz", "bz2", "xz", "zst", "7z", "rar", "cpio", "xar", "pkg", "iso", "dmg",
+  "ttf", "otf", "ttc", "otc", "woff", "woff2", "dfont",
+  "docx", "doc", "rtfd", "odt", "wordml", "webarchive", "xlsx", "xlsm", "pptx", "pages", "numbers", "key",
+  "bin", "exe", "dll", "so", "dylib", "o", "a", "class", "wasm", "dat", "img", "pyc", "dex",
+].join("|")})$`, "i");
+
 export class Changes {
   constructor(panel, cx) {
     this.p = panel;
@@ -211,6 +225,7 @@ export class Changes {
     if (!repo) return;
     const abs = under(repo.root, item.path);
     if (item.letter === "!" || item.merge) { this.p.open(abs, { keep: true, props: { mode: "merge" } }, cx); return; }
+    if (NO_DIFF.test(item.path) && !item.strike) { this.p.open(abs, { keep }, cx); return; }
     const where = staged ? "Staged" : item.untracked ? "New file" : "Unstaged";
     cx.spawn(async () => {
       await openFile({ path: abs, on: repo.on, root: repo.root, keep, view: "diff",
