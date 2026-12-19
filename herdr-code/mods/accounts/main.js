@@ -98,8 +98,8 @@ export default class CcswapWatch extends View {
   // The right-hand columns every row shares: percentage and reset countdown.
   tail(t, w) {
     return [
-      div().w(36).flex_none().text_right().text_color(pctColor(t, w.pct ?? 0)).child(pctText(w)),
-      div().w(44).flex_none().text_right().text_color(t.dim).child(w.countdown ?? ""),
+      div().w(36).flex_none().whitespace_nowrap().text_right().text_color(pctColor(t, w.pct ?? 0)).child(pctText(w)),
+      div().w(56).flex_none().whitespace_nowrap().text_right().text_color(t.dim).child(w.countdown ?? ""),
     ];
   }
 
@@ -111,7 +111,7 @@ export default class CcswapWatch extends View {
         .child(div().flex_1())
         .when(Boolean(a.plan?.label), (el) => el.child(div().flex_none().text_color(t.dim).child(a.plan.label))))
       .children(windowsOf(a).map((w, i) => h_flex().h(22).gap(8).items_center()
-        .child(div().w(40).flex_none().text_color(t.dim).child(windowLabel(w)))
+        .child(div().w(40).flex_none().whitespace_nowrap().text_color(t.dim).child(windowLabel(w)))
         .child(this.track(t, `hero-${key}-${a.number}-${w.id ?? i}`, w, 4))
         .children(this.tail(t, w))));
   }
@@ -161,8 +161,8 @@ export default class CcswapWatch extends View {
         .when(!unknown && pct > 0.5, (el) => el.child(paint(arc(pct * 3.6), barColor(t, pct))))
         .child(v_flex().absolute().inset_0().items_center().justify_center()
           .child(div().text_size(14).font_semibold().text_color(pctColor(t, pct)).child(pctText(w)))))
-      .child(div().text_size(11).text_color(t.muted).child(windowLabel(w)))
-      .child(div().text_size(10.5).text_color(t.dim).child(w.countdown ?? " "));
+      .child(div().text_size(11).whitespace_nowrap().text_color(t.muted).child(windowLabel(w)))
+      .child(div().text_size(10.5).whitespace_nowrap().text_color(t.dim).child(w.countdown ?? " "));
   }
 
   // Wide: an account as a tile, its windows as rings. A click asks to switch, as in the list.

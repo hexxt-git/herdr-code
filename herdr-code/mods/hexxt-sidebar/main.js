@@ -1,7 +1,7 @@
 import { View, div, image, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { agents, checking, keys, layout, machines, nextCommand, openOverlay, props, run, settings, spaces, theme, updates, window, shared } from "herdr";
-import { Entrance, fadeIn, below, above } from "./motion.js";
+import { Entrance, fadeIn, below, above, segmented } from "./motion.js";
 import { SkyPainter } from "./skyview.js";
 import { SkyLayer } from "./sky-layer.js";
 import { AgentList, groupedBySpace, AGENTS_BUILD } from "./agents.js";
@@ -157,18 +157,41 @@ export default class SheetSide extends View {
         .children(spaceRows));
   }
 
+  // Agents | Graveyard, once anything has ended; the count of agents needing you stays beside it.
+  agentsTabs(t, view) {
+    const list = agents();
+    const needs = groupedBySpace() ? list.filter(a => a.status === "blocked").length : 0;
+    return h_flex().gap(8).items_center()
+      .child(segmented(this, t, {
+        id: "agents-view",
+        items: [{ key: "agents", label: "Agents", count: list.length }, { key: "graveyard", label: "Graveyard", count: this.agents.graveyard.graves.length }],
+        current: view,
+        onSelect: (next, cx) => { this.agentView = next; localStorage.setItem("agents.view", next); cx.notify(); },
+      }))
+      .when(needs > 0, el => el.child(div().text_color(t.blocked).child(`${needs} ${needs === 1 ? "needs" : "need"} you`)));
+  }
+
   agentList(t, narrow) {
     const grouped = groupedBySpace();
     const sort = this.button(t, "sheet-agent-sort", grouped ? "layers" : "clock",
       `Sort agents: ${grouped ? "Grouped by space" : "Priority"}`,
       () => openOverlay({ mod: "hexxt-sidebar", kind: "popup", frame: "none", width: 210, height: 84, at: below(this.anchor, 210, "end"), props: { menu: "sort" } }));
+    const graves = this.agents.graveyard.graves.length > 0;
+    this.agentView ??= localStorage.getItem("agents.view") === "graveyard" ? "graveyard" : "agents";
+    const view = graves && !narrow ? this.agentView : "agents";
+    if (view === "graveyard") this.agents.graveyard.watch(agents(), null);
+    const heading = graves
+      ? h_flex().h(32).flex_none().mx(8).mt(5).pr(8).items_center().justify_between().text_size(11.5).text_color(t.dim)
+        .child(this.agentsTabs(t, view)).when(view === "agents", el => el.child(sort))
+      : this.heading(t, this.agentsTitle(t)).mx(8).mt(6).child(sort);
     return v_flex().size_full().min_h(0).text_size(13)
-      .when(!narrow, el => el.child(this.heading(t, this.agentsTitle(t)).mx(8).mt(6).child(sort)))
-      .when(!narrow && agents().length === 0, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
+      .when(!narrow, el => el.child(heading))
+      .when(!narrow && view === "agents" && agents().length === 0, el => el.child(div().px(16).text_size(12).line_height("18px").text_color(t.dim)
         .tooltip("Older versions and agents inside tmux may not report it.")
         .child("Agents show up here once they report their status.")))
-      .child(v_flex().id("sheet-agents").flex_1().min_h(0).px(narrow ? 0 : 8).when(narrow, el => el.pt(8).gap(2))
-        .overflow_y_scrollbar().mode("hover").children(this.agents.rows(t, narrow, sharedMark)))
+      .child(v_flex().id(`sheet-${view}`).flex_1().min_h(0).px(narrow ? 0 : 8).when(narrow, el => el.pt(8).gap(2))
+        .overflow_y_scrollbar().mode("hover")
+        .children(view === "graveyard" ? this.agents.graveyard.rows(t) : this.agents.rows(t, narrow, sharedMark)))
       .when(narrow, el => el.child(h_flex().h(28).flex_none().items_center().justify_center()
         .child(div().id("sheet-agents-expand").text_color(t.dim).hover(s => s.text_color(t.foreground)).tooltip("Expand sidebar")
           .accessibility_label("Expand sidebar").on_click(toggleSidebar).child(svg("mods/hexxt-sidebar/chevrons-right.svg").size(14)))));

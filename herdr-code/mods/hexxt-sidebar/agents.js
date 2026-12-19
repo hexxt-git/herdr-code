@@ -4,6 +4,7 @@ import { agents, terminals, panes, focused, spaces, hc, run, shared, setAgentOrd
 import { railBadge } from "./spaces.js";
 import { spinner } from "./spinner.js";
 import { SubagentStore } from "./subagents.js";
+import { Graveyard } from "./graveyard.js";
 
 const rank = { blocked: 4, done: 3, working: 2, idle: 1 };
 const urgency = status => rank[status] ?? 0;
@@ -95,6 +96,7 @@ export class AgentList {
     catch { this.changed = {}; }
     if (!this.changed || typeof this.changed !== "object" || Array.isArray(this.changed)) this.changed = {};
     this.subagents = new SubagentStore(cx);
+    this.graveyard = new Graveyard(persist);
 
     if (persist) cx.timer.every(30000, cx => { if (window()?.visible && agents().length) cx.notify(); });
   }
@@ -306,6 +308,7 @@ export class AgentList {
       .reduce((top, next) => urgency(next) > urgency(top) ? next : top, null);
     const now = Date.now();
     this.track(list, now);
+    this.graveyard.watch(list, rail ? null : labelsFor(list));
     // An agent's helper terminals, then its Claude Code subagents, drawn as one tree.
     const childrenOf = a => {
       const record = this.changed[a.address];
