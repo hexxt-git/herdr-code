@@ -24,6 +24,7 @@ const names = [
   ["expo / metro", ["node " + P + "/node_modules/@expo/cli/build/bin/cli start", "node " + P + "/node_modules/.bin/expo start", "npx expo start"], "expo"],
   ["wrangler (workerd listens)", [P + "/node_modules/@cloudflare/workerd-darwin-arm64/bin/workerd serve --binary", "node " + P + "/node_modules/wrangler/wrangler-dist/cli.js dev", "npm run dev"], "wrangler"],
   ["turbo monorepo", ["node " + P + "/apps/web/node_modules/.bin/../next/dist/bin/next dev", "sh -c next dev", "turbo run dev"], "next.js"],
+  ["turbo platform binary", ["node " + P + "/node_modules/.pnpm/astro@7.4.12/node_modules/astro/bin/astro.mjs dev --port 4321", PNPM, P + "/node_modules/.pnpm/@turbo+darwin-arm64@2.11.10/node_modules/@turbo/darwin-arm64/bin/turbo run dev", "node " + P + "/node_modules/.bin/../.pnpm/turbo@2.11.10/node_modules/turbo/bin/turbo run dev"], "astro"],
   ["concurrently + vite", ["node " + P + "/node_modules/vite/bin/vite.js", "sh -c vite", "node " + P + "/node_modules/concurrently/dist/bin/concurrently.js vite tsx", "npm run dev"], "vite"],
   ["tsx watch server", ["node --require " + P + "/node_modules/tsx/dist/preflight.cjs --import file://" + P + "/node_modules/tsx/dist/loader.mjs src/server.ts", "node " + P + "/node_modules/.bin/tsx watch src/server.ts", "npm run dev"], "tsx"],
   ["nodemon", ["node server.js", "node " + P + "/node_modules/.bin/nodemon server.js"], "nodemon"],

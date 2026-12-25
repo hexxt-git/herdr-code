@@ -120,7 +120,8 @@ export function classify(raw) {
   for (const x of w.slice(0, 4)) {
     const pkg = pkgOf(x);
     if (!pkg || pkg === ".pnpm") continue;
-    if (WRAPPERS.has(pkg) || WRAPPERS.has(base(pkg))) return { kind: "wrapper", name: pkg };
+    // @turbo/darwin-arm64 and the like: turbo's platform binaries.
+    if (WRAPPERS.has(pkg) || WRAPPERS.has(base(pkg)) || pkg.startsWith("@turbo/")) return { kind: "wrapper", name: pkg };
     return { kind: "specific", name: known(pkg) ?? pkg };
   }
 

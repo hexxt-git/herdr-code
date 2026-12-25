@@ -7,7 +7,7 @@ import { SkyLayer } from "./sky-layer.js";
 import { AgentList, groupedBySpace, AGENTS_BUILD } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList, repaintNewMarks, sharedMark } from "./spaces.js";
-import { ServerList } from "./servers.js";
+import { ServerList, ServerScan } from "./servers.js";
 import { Spinners, spinnersFor } from "./spinner.js";import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 export default class SheetSide extends View {
@@ -34,7 +34,9 @@ export default class SheetSide extends View {
       this.agents = new AgentList(cx, persist);
       this.agentsBuild = AGENTS_BUILD;
     } else if (this.part === "servers") {
-      this.servers = new ServerList(cx, "servers");
+      this.servers = new ServerList(cx);
+    } else if (this.part === "foot") {
+      this.serverScan = new ServerScan(cx, "servers");
     }
     if (this.part === "spaces" || this.part === "agents") this.spinners = new Spinners(cx);
   }

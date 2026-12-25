@@ -16,12 +16,15 @@
 //   6. The server's folder gives the project: its name and logo.
 // Only this computer's terminals are looked at.
 //
+// ServerScan looks and shows or hides the block; ServerList draws what it found. The scan runs in the
+// sidebar's footer copy: Herdr doesn't start a copy whose block is hidden, so the block can't unhide itself.
+//
 // The Containers tab lists every running container (`docker ps`, colima or Docker Desktop),
 // grouped by compose project, with testcontainers runs folded into one group.
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, hc, run, terminals, panes, window, checking } from "herdr";
+import { exec, hc, run, terminals, panes, window, checking, shared, setShared } from "herdr";
 import { Logos } from "./logos.js";
 import { spaceMark } from "./spaces.js";
 import { nameOf, isAgent, serverPorts, allContainers, containerName } from "./detect.js";
@@ -45,23 +48,22 @@ function lsofFields(text) {
   return out;
 }
 
-export class ServerList {
-  // block: the layout block showing this list, hidden while there's nothing to list.
+// What the last scan found, shared between the sidebar's copies:
+// { list: [{ key, terminal, pid, tool, ports, cwd }], containers: allContainers() of `docker ps` }
+const FOUND = "hexxt-sidebar.servers";
+const latest = () => shared(FOUND) ?? { list: [], containers: [] };
+
+export class ServerScan {
+  // block: the layout block showing the list, hidden while there's nothing to list.
   constructor(cx, block) {
     this.block = block;
-    this.list = [];      // [{ key, terminal, pid, tool, ports, cwd }]
-    this.containers = []; // allContainers() of `docker ps`
     this.rootPid = {};   // terminal address -> its process id
-    this.logos = new Logos();
     this.busy = false;
-    this.view = localStorage.getItem("servers.view") === "containers" ? "containers" : "servers";
     if (checking()) return;
     this.refresh(cx);
     cx.timer.every(EVERY, (cx) => { if (window()?.visible && window()?.active !== false) this.refresh(cx); });
-    // Logo lookups the rows ask for while drawing, and a look when a terminal starts, ends or changes
-    // program (a dev server starting in a shell).
+    // A look when a terminal starts, ends or changes program (a dev server starting in a shell).
     cx.timer.every(1000, (cx) => {
-      this.logos.start(cx);
       if (!window()?.visible) return;
       const live = terminals().filter((t) => t.state === "live").map((t) => `${t.address}:${t.program?.name ?? ""}`).join();
       if (this.liveSeen !== undefined && live !== this.liveSeen) this.refresh(cx);
@@ -72,16 +74,17 @@ export class ServerList {
   refresh(cx) {
     if (this.busy) return;
     this.busy = true;
-    cx.spawn(async (cx) => {
-      const [next, boxes] = await Promise.all([this.scan().catch(() => this.list), this.scanContainers()]);
-      if (JSON.stringify([next, boxes]) !== JSON.stringify([this.list, this.containers])) {
-        this.list = next;
-        this.containers = boxes;
-        cx.notify();
+    cx.spawn(async () => {
+      const [list, containers] = await Promise.all([this.scan().catch(() => latest().list), this.scanContainers()]);
+      const text = JSON.stringify([list, containers]);
+      if (text !== this.sent) {
+        this.sent = text;
+        setShared(FOUND, { list, containers });
       }
-      if (this.block && this.any() !== this.blockShown) {
-        this.blockShown = this.any();
-        run(this.blockShown ? "layout.show" : "layout.hide", { id: this.block });
+      const any = list.length > 0 || containers.length > 0;
+      if (any !== this.blockShown) {
+        this.blockShown = any;
+        run(any ? "layout.show" : "layout.hide", { id: this.block });
       }
       this.busy = false;
     });
@@ -97,32 +100,6 @@ export class ServerList {
     } catch {
       return [];
     }
-  }
-
-  any() {
-    return this.list.length > 0 || this.containers.length > 0;
-  }
-
-  // Containers publishing a port that no terminal's server row already shows.
-  dockerServers() {
-    const listed = new Set(this.list.filter((s) => s.docker).map((s) => s.key.split(":docker:")[1]));
-    return this.containers.filter((c) => c.ports.length && !listed.has(c.id));
-  }
-
-  serverCount() {
-    return this.list.length + this.dockerServers().length;
-  }
-
-  shown() {
-    if (!this.containers.length) return "servers";
-    if (!this.serverCount()) return "containers";
-    return this.view;
-  }
-
-  show(view, cx) {
-    this.view = view;
-    localStorage.setItem("servers.view", view);
-    cx.notify();
   }
 
   async scan() {
@@ -205,6 +182,45 @@ export class ServerList {
       } catch {}
     }
     return servers.sort((a, b) => a.ports[0] - b.ports[0]);
+  }
+}
+
+export class ServerList {
+  constructor(cx) {
+    this.logos = new Logos();
+    this.view = localStorage.getItem("servers.view") === "containers" ? "containers" : "servers";
+    if (checking()) return;
+    // Logo lookups the rows ask for while drawing.
+    cx.timer.every(1000, (cx) => this.logos.start(cx));
+  }
+
+  get list() { return latest().list; }
+  get containers() { return latest().containers; }
+
+  any() {
+    return this.list.length > 0 || this.containers.length > 0;
+  }
+
+  // Containers publishing a port that no terminal's server row already shows.
+  dockerServers() {
+    const listed = new Set(this.list.filter((s) => s.docker).map((s) => s.key.split(":docker:")[1]));
+    return this.containers.filter((c) => c.ports.length && !listed.has(c.id));
+  }
+
+  serverCount() {
+    return this.list.length + this.dockerServers().length;
+  }
+
+  shown() {
+    if (!this.containers.length) return "servers";
+    if (!this.serverCount()) return "containers";
+    return this.view;
+  }
+
+  show(view, cx) {
+    this.view = view;
+    localStorage.setItem("servers.view", view);
+    cx.notify();
   }
 
   // A project's name: its checkout's folder, with the app folder when it runs deeper in (a monorepo).

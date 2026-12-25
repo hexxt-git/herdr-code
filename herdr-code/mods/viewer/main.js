@@ -248,6 +248,7 @@ export default class Viewer extends View {
     if (!this.path) return v_flex().size_full().bg(t.background).child(message(t, "No file", "Open a file from the Files panel."));
     const { left, right } = this.impl.status(t, cx);
     const local = !this.on && this.props.view !== "commit" && this.props.view !== "pr";
+    const html = /\.x?html?$/i.test(this.path);
     return v_flex().id("viewer").track_focus(this.focus).size_full().min_h(0).overflow_hidden()
       .bg(t.background).text_color(t.foreground).text_size(13)
       .on_key_down((e, cx) => this.impl.key?.(e, cx))
@@ -267,6 +268,6 @@ export default class Viewer extends View {
         .child(h_flex().flex_none().gap(12).items_center().children(right))
         .when(local, el => el
           .child(iconButton(t, "reveal", "mods/viewer/reveal.svg", window()?.platform === "macos" ? "Reveal in Finder" : "Show in folder", () => revealPath(this.path).catch(() => {}), 20))
-          .child(iconButton(t, "external", "mods/viewer/external.svg", "Open in default app", () => openPath(this.path).catch(() => {}), 20))));
+          .child(iconButton(t, "external", `mods/viewer/${html ? "globe" : "external"}.svg`, html ? "Open in browser" : "Open in default app", () => openPath(this.path).catch(() => {}), 20))));
   }
 }

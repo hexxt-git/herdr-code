@@ -664,7 +664,7 @@ export default class Tabs extends View {
         .when(Boolean(file?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6).child(image(file.icon).size(14))))
         .when(!file && Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
-        .child(div().min_w(0).max_w(170).truncate().when(Boolean(file?.preview), el => el.italic()).child(name))
+        .child(div().min_w(0).max_w(320).truncate().when(Boolean(file?.preview), el => el.italic()).child(name))
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.muted)))
         .on_hover((hovered, cx) => {
           if (hovered) this.hoverTab = c.id;
