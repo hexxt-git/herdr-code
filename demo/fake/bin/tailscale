@@ -1,0 +1,17 @@
+#!/bin/sh
+# Stand-in for tailscale in the demo: a made-up network, so the Tailscale panel never shows or changes yours.
+case "$1 $2" in
+  "status --json") cat <<'JSON'
+{ "BackendState": "Running", "AuthURL": "", "Health": [], "CurrentTailnet": { "Name": "example.com" },
+  "Self": { "ID": "n1", "HostName": "laptop", "DNSName": "laptop.example.ts.net.", "OS": "macOS", "TailscaleIPs": ["100.64.0.1"], "Online": true },
+  "Peer": {
+    "a": { "ID": "n2", "HostName": "studio", "DNSName": "studio.example.ts.net.", "OS": "linux", "TailscaleIPs": ["100.64.0.2"], "Online": true, "TaildropTarget": 1, "ExitNodeOption": true },
+    "b": { "ID": "n3", "HostName": "phone", "DNSName": "phone.example.ts.net.", "OS": "iOS", "TailscaleIPs": ["100.64.0.3"], "Online": true, "TaildropTarget": 1 },
+    "c": { "ID": "n4", "HostName": "pi", "DNSName": "pi.example.ts.net.", "OS": "linux", "TailscaleIPs": ["100.64.0.4"], "Online": false }
+  } }
+JSON
+    ;;
+  "debug prefs") echo '{ "RouteAll": true, "CorpDNS": true, "AdvertiseRoutes": null }' ;;
+  "serve status") echo '{}' ;;
+  "ping "*) echo "pong from demo (100.64.0.2) via 192.168.1.20:41641 in 12ms" ;;
+esac

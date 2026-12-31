@@ -1,0 +1,7 @@
+{
+  "place": "none",
+  "palette": [
+    { "title": "Tailscale: connect or disconnect", "command": "tailscale.toggle", "group": "Tailscale", "words": "vpn network up down" },
+    { "title": "Tailscale: ping all devices", "command": "tailscale.ping", "group": "Tailscale", "words": "latency direct relay" }
+  ]
+}

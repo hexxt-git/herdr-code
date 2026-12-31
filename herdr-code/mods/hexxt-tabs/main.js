@@ -40,16 +40,16 @@ function mix(background, foreground, weight) {
 }
 
 // Source Control is a mode of the Files panel.
-const PANELS = ["files", "accounts", "meals"];
-const PANEL_NAMES = { files: "File system", accounts: "Accounts", meals: "Nutrition" };
-const PANEL_ICONS = { files: "mods/files/file.svg", accounts: "mods/accounts/accounts.svg", meals: "mods/meals/meals.svg" };
+const PANELS = ["files", "accounts", "meals", "tailscale"];
+const PANEL_NAMES = { files: "File system", accounts: "Accounts", meals: "Nutrition", tailscale: "Tailscale" };
+const PANEL_ICONS = { files: "mods/files/file.svg", accounts: "mods/accounts/accounts.svg", meals: "mods/meals/meals.svg", tailscale: "mods/tailscale/tailscale.svg" };
 // A folded panel (shared "panels.collapsed", set by the panel's title) keeps only its title line: the
 // panels' grip.js COLLAPSED_HEIGHT. PANEL_MIN is the layout's min height for an open panel.
 const COLLAPSED_HEIGHT = 34, PANEL_MIN = 120;
 const FOLD_MS = 220, FRAME_MS = 8;
 const collapsedPanels = () => shared("panels.collapsed") ?? [];
 const shownPanels = () => shared("panels.shown") ?? [];
-const enabledPanels = () => [...(shared("workspace.panels") ?? ["files"]).filter(id => PANELS.includes(id)), "accounts", "meals"];
+const enabledPanels = () => [...(shared("workspace.panels") ?? ["files"]).filter(id => PANELS.includes(id)), "accounts", "meals", "tailscale"];
 // Folds a side panel to its title line, or opens it again. The last open one stays open.
 function foldPanel(id) {
   const folded = collapsedPanels();
@@ -408,7 +408,13 @@ export default class Tabs extends View {
   renderStrip(t) {
     const folded = collapsedPanels();
     const ids = shownPanels();
+    // Icons alone once a name wouldn't fit its slot.
+    const named = (this.stripWidth ?? Infinity) / Math.max(1, ids.length) >= 100;
     return h_flex().id("panel-strip").relative().size_full().gap(8)
+      .on_size_change((size, cx) => {
+        const width = Math.round(size.width / settings().zoom);
+        if (width !== this.stripWidth) { this.stripWidth = width; cx.notify(); }
+      })
       .children(ids.map(id => {
       const open = !folded.includes(id), name = PANEL_NAMES[id] ?? id;
       return h_flex().id(`strip-${id}`).flex_1().min_w(0).h_full().px(8).gap(6).items_center().justify_center().rounded(7)
@@ -417,7 +423,8 @@ export default class Tabs extends View {
         .accessibility_label(open ? `Collapse ${name}` : `Expand ${name}`)
         .on_click((_e, cx) => { foldPanel(id); cx.notify(); })
         .when(Boolean(PANEL_ICONS[id]), el => el.child(svg(PANEL_ICONS[id]).size(14).flex_none()))
-        .child(div().min_w(0).truncate().child(name));
+        .when(named, el => el.child(div().min_w(0).truncate().child(name)))
+        .when(!named, el => el.tooltip(name));
     }));
   }
 
@@ -610,7 +617,7 @@ export default class Tabs extends View {
     const captionWidth = w?.buttons && compact ? 3 * 20 + 2 * 4 : captions;
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
-    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("accounts") ? 92 : 0) + (enabled.includes("meals") ? 90 : 0) + 12;
+    const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("accounts") ? 92 : 0) + (enabled.includes("meals") ? 90 : 0) + (enabled.includes("tailscale") ? 90 : 0) + 12;
     const iconWidths = enabled.filter(panel => PANELS.includes(panel)).length * 44;
     // With the panel column open its own strip holds the panel buttons (renderStrip).
     const strip = facts.strip;
@@ -760,6 +767,7 @@ export default class Tabs extends View {
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "File system","mods/files/file.svg")))
         .when(panelIcons && enabled.includes("accounts"), el => el.child(panelButton("accounts", "Accounts", "mods/accounts/accounts.svg")))
         .when(panelIcons && enabled.includes("meals"), el => el.child(panelButton("meals", "Nutrition", "mods/meals/meals.svg")))
+        .when(panelIcons && enabled.includes("tailscale"), el => el.child(panelButton("tailscale", "Tailscale", "mods/tailscale/tailscale.svg")))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
           .child(button("minimize", windowIcon("min"), "Minimize", () => run("window.minimize"), !windows, captionSize))
           .child(button("maximize", windowIcon(w.maximized ? "restore" : "max"), w.maximized ? "Restore" : "Maximize", () => run("window.maximize"), !windows, captionSize))

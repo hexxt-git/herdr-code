@@ -447,6 +447,22 @@
                           "min": 120,
                           "background": "background",
                           "radius": 11
+                        },
+                        {
+                          "id": "p-tailscale",
+                          "type": "block",
+                          "content": {
+                            "mod": "tailscale",
+                            "props": {
+                              "bare": true
+                            }
+                          },
+                          "size": {
+                            "weight": 1.1
+                          },
+                          "min": 120,
+                          "background": "background",
+                          "radius": 11
                         }
                       ],
                       "padding": 0,

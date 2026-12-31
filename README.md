@@ -64,8 +64,9 @@ and weather where you are.
 - Files you open from the terminal (`open notes.md`, or Cmd-click on `orders.js:42`) land in a tab, so
   agents can show you things.
 - Side panels for my own data: usage across my Claude Code, Codex and Antigravity accounts, and today's
-  calories from my [meal tracker bot](https://github.com/hexxt-git/meal-tracking-bot). Fold them, drag them
-  into a new order, or switch them off.
+  calories from my [meal tracker bot](https://github.com/hexxt-git/meal-tracking-bot). A Tailscale panel
+  switches the network on and off and pings, opens SSH to or sends files to its devices. Fold them, drag
+  them into a new order, or switch them off.
 - One quiet, near-black look for every menu and dialog, with subtle motion: menus drop from the button that
   opened them and dialogs rise in.
 

@@ -3,7 +3,7 @@
 A dark, borderless take on Herdr's main layout, built to replace VS Code, where every space shows its
 project's logo. The sidebar lists spaces grouped by folder, with agents and the dev servers your terminals started
 underneath. On the right sits a stack of side panels: Files (with Changes, Search and PRs modes),
-Claude/Codex account usage, and a nutrition tracker. Clicking a file opens it in a tab: a code editor, a
+Claude/Codex account usage, a nutrition tracker, and Tailscale. Clicking a file opens it in a tab: a code editor, a
 Notion-style Markdown editor, or a viewer for images, PDFs, tables, archives, fonts, SQLite and video.
 
 ![herdr-code](preview.png)
@@ -72,7 +72,9 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   - Search: ripgrep, with include/exclude globs.
   - PRs: `gh pr list`, refreshed every two minutes; the current branch's PR first.
   Accounts reads `ccswap list --json` (click an account, then Switch). Nutrition reads the meal tracker's
-  API, by day or week. Both say "Not set up" when their tool or file is missing.
+  API, by day or week. Both say "Not set up" when their tool or file is missing. Tailscale turns the network
+  on and off and lists its devices (copy, ping, SSH in a tab, send files, exit node), the ports served to it
+  and its settings, through the `tailscale` command (the app's or a plain `tailscaled`'s).
 - **File tabs**: one click opens a temporary (italic) tab, replaced by the next click; a double-click or
   an edit keeps it. ⌘S saves. Video plays in a terminal tab with a floating control bar.
   - Code: word wrap by default, a change strip beside the text, Edit / Diff / Blame / History / Merge.
@@ -93,7 +95,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
   `props.part`) and `work` column (`tabs` = `hexxt-tabs`, `work-body` row of `sheet-left-margin`, `sheet`,
   `sheet-right-margin`, then `work-bottom`). `sheet` holds `main` (tab block, header `sheet-pane`, floating
   `video-bar`) and the `panel` column (`p-files` `hexxt-files`, `p-accounts` `accounts`, `p-meals` `meals`,
-  each `props.bare`). Root sets `terminal_menu: hexxt-menu`, `toast: hexxt-toast`, `titlebar: none`. Layout
+  `p-tailscale` `tailscale`, each `props.bare`). Root sets `terminal_menu: hexxt-menu`, `toast: hexxt-toast`, `titlebar: none`. Layout
   options: pane gaps, sidebar button, space marks, helpers. `preview` is `layouts/herdr-code.png`.
 - Mods:
   - `hexxt-sidebar` (clone of `sheet-side`): `spaces.js`, `agents.js`, `servers.js` + pure `detect.js`
@@ -110,7 +112,7 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
     `hexxt-palette` and `hexxt-picker`. QuickJS scores roughly 25,000 paths a second, so Quick Open scores up to
     1,000 files in memory and shortlists bigger projects with ripgrep first (`inOrder`, `oneEdit`
     patterns); code search always goes through ripgrep.
-  - `hexxt-files`, `accounts`, `meals`: side panels sharing `grip.js` (shared state `panel.drag` /
+  - `hexxt-files`, `accounts`, `meals`, `tailscale`: side panels sharing `grip.js` (shared state `panel.drag` /
     `panel.swap`).
   - `viewer` (file tabs, one kind per file type) and `video-bar`, talking to `viewer/herdr-video`
     through `viewer/.state/video/<terminal>.json` and a FIFO. Git views live in `textgit.js` and
@@ -127,10 +129,10 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
 - `keys.json`: for this layout ⌘W, ⌘B, ⌘P, ⌘K, ⌘⇧E/F, ⌃⌥F, ⌃⇧G, F2, ⇧F2; ⌘S/⌘B/⌃G in the viewer; ⌘⇧P
   the palette; ⌘, Settings. `programs.json`: names the video player "Video".
 - Programs it runs: `git`, `rg`, `lsof`, `ps`, `find`; optionally `gh` (PRs), `docker` (Servers),
-  `~/.local/bin/ccswap` (Accounts), `ffmpeg`/`ffprobe`/`ffplay` (audio, video, images), `pdftoppm`/
+  `~/.local/bin/ccswap` (Accounts), `tailscale` (Tailscale), `ffmpeg`/`ffprobe`/`ffplay` (audio, video, images), `pdftoppm`/
   `pdfinfo`/`pdftotext` (PDF), `bsdtar` (archives), `sqlite3`, `xxd`, `ruby` (YAML), `swiftc` (font
   previews, image diffs; macOS only). `tools/doctor.sh` lists them with install commands per system.
-- `sys.js` (the same file in viewer, hexxt-files, hexxt-sidebar and hexxt-menu) holds everything that differs by
+- `sys.js` (the same file in viewer, hexxt-files, hexxt-sidebar, hexxt-menu and tailscale) holds everything that differs by
   system: clipboard (pbcopy, wl-copy, xclip, xsel, clip.exe), opening and revealing (open, xdg-open or the
   FileManager1 D-Bus call, explorer.exe under WSL), `stat` (BSD or GNU), image size and PNG conversion
   (sips, else ffmpeg/ffprobe), copying a picture, and the trash (trash, gio, trash-put). Office documents
@@ -140,7 +142,8 @@ more than Herdr's own backdrop does. Resize handles show no highlight, as Herdr'
 
 - **What it reaches**: Nutrition fetches from the URL in `~/.config/meal-tracker/api.json` (the
   [meal tracker bot](https://github.com/hexxt-git/meal-tracking-bot)'s read-only API). Accounts runs
-  `~/.local/bin/ccswap`. Servers reads every listening socket and the process table. Files and the viewer
+  `~/.local/bin/ccswap`. Tailscale runs `tailscale`, which changes this computer's connection and settings.
+  Servers reads every listening socket and the process table. Files and the viewer
   read anywhere you browse; the viewer writes only files you save, plus its cache in `mods/viewer/.cache/`.
 - macOS, Linux and Windows (whose commands run in WSL): system calls go through `sys.js`, never `pbcopy`,
   `open`, `sips` or `stat -f` directly. Image diffs and font sheets are drawn with CoreGraphics/CoreText and
