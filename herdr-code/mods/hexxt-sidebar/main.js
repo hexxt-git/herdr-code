@@ -7,7 +7,7 @@ import { SkyLayer } from "./sky-layer.js";
 import { AgentList, groupedBySpace, AGENTS_BUILD } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList, repaintNewMarks, sharedMark } from "./spaces.js";
-import { ServerList, ServerScan } from "./servers.js";
+import { ServerList, ServerScan, SERVERS_BUILD } from "./servers.js";
 import { Spinners, spinnersFor } from "./spinner.js";import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, sidebarMode, rememberWidth, toggleSidebar } from "./sidebar.js";
 
 export default class SheetSide extends View {
@@ -35,8 +35,10 @@ export default class SheetSide extends View {
       this.agentsBuild = AGENTS_BUILD;
     } else if (this.part === "servers") {
       this.servers = new ServerList(cx);
+      this.serversBuild = SERVERS_BUILD;
     } else if (this.part === "foot") {
       this.serverScan = new ServerScan(cx, "servers");
+      this.serversBuild = SERVERS_BUILD;
     }
     if (this.part === "spaces" || this.part === "agents") this.spinners = new Spinners(cx);
   }
@@ -205,6 +207,11 @@ export default class SheetSide extends View {
     if (this.agents && this.agentsBuild !== AGENTS_BUILD) {
       this.agents = new AgentList(cx, !checking());
       this.agentsBuild = AGENTS_BUILD;
+    }
+    if ((this.part === "servers" || this.part === "foot") && this.serversBuild !== SERVERS_BUILD) {
+      this.serversBuild = SERVERS_BUILD;
+      if (this.part === "servers") this.servers = new ServerList(cx);
+      else this.serverScan = new ServerScan(cx, "servers");
     }
     spinnersFor(this.spinners ?? null);
     if (!checking()) repaintNewMarks(cx);

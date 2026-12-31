@@ -53,6 +53,10 @@ function lsofFields(text) {
 const FOUND = "hexxt-sidebar.servers";
 const latest = () => shared(FOUND) ?? { list: [], containers: [] };
 
+// New on every load of this file: saving a mod file stops the old build's timers, so main.js rebuilds
+// ServerScan and ServerList when it changes.
+export const SERVERS_BUILD = Symbol("servers");
+
 export class ServerScan {
   // block: the layout block showing the list, hidden while there's nothing to list.
   constructor(cx, block) {
@@ -75,18 +79,21 @@ export class ServerScan {
     if (this.busy) return;
     this.busy = true;
     cx.spawn(async () => {
-      const [list, containers] = await Promise.all([this.scan().catch(() => latest().list), this.scanContainers()]);
-      const text = JSON.stringify([list, containers]);
-      if (text !== this.sent) {
-        this.sent = text;
-        setShared(FOUND, { list, containers });
+      try {
+        const [list, containers] = await Promise.all([this.scan().catch(() => latest().list), this.scanContainers()]);
+        const text = JSON.stringify([list, containers]);
+        if (text !== this.sent) {
+          this.sent = text;
+          setShared(FOUND, { list, containers });
+        }
+        const any = list.length > 0 || containers.length > 0;
+        if (any !== this.blockShown) {
+          this.blockShown = any;
+          run(any ? "layout.show" : "layout.hide", { id: this.block });
+        }
+      } finally {
+        this.busy = false;
       }
-      const any = list.length > 0 || containers.length > 0;
-      if (any !== this.blockShown) {
-        this.blockShown = any;
-        run(any ? "layout.show" : "layout.hide", { id: this.block });
-      }
-      this.busy = false;
     });
   }
 
